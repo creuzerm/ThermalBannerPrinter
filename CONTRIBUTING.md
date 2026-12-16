@@ -4,7 +4,7 @@ Thank you for contributing! This project follows a **Test-Driven Development (TD
 
 ## Development Workflow (TDD)
 
-1. Write failing JVM unit tests first in `app/src/test/java/dev/thermalbanner/printer/` covering wire framing, byte-length estimation, DPI scaling, or transport concurrency.
+1. Write failing JVM unit tests first in `app/src/test/java/com/creuzerm/thermalbanner/` covering wire framing, byte-length estimation, DPI scaling, or transport concurrency.
 2. Run the test suite:
    ```bash
    ./gradlew testDebugUnitTest
@@ -17,7 +17,7 @@ Thank you for contributing! This project follows a **Test-Driven Development (TD
 
 ## Adding a New Thermal Printer Protocol
 
-1. Implement `ThermalProtocolDriver` in `app/src/main/java/dev/thermalbanner/printer/protocol/`.
+1. Implement `ThermalProtocolDriver` in `app/src/main/java/com/creuzerm/thermalbanner/protocol/`.
 2. Add the new family entry in `ProtocolFamily` (`ThermalProtocol.kt`) with default DPI, printhead dot width, bit order (`MSB_FIRST` / `LSB_FIRST`), drain timeout, and BLE characteristic hints.
 3. Register it in `DriverRegistry.kt` (`driverFor`, `templates`, and optional `detectProtocolForBluetoothName`).
 4. Add unit tests verifying header/footer bytes, raster packing, status parsing, and exact `estimateJobBytes` / `estimatePagedJobBytes` parity.
@@ -26,4 +26,4 @@ Thank you for contributing! This project follows a **Test-Driven Development (TD
 
 - All unit tests pass (`./gradlew testDebugUnitTest`) and debug APK builds cleanly (`./gradlew assembleDebug`).
 - No personal paths, MAC addresses, credentials, or `local.properties` files are committed.
-- Official package identifiers (`dev.thermalbanner.printer`) remain vendor-neutral.
+- Official package identifiers (`com.creuzerm.thermalbanner`) remain vendor-neutral.

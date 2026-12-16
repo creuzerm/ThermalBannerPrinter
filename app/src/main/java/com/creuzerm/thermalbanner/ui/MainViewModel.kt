@@ -1,0 +1,1594 @@
+package com.creuzerm.thermalbanner.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.creuzerm.thermalbanner.bluetooth.BtDeviceItem
+import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
+import com.creuzerm.thermalbanner.bluetooth.TransportLockManager
+import com.creuzerm.thermalbanner.bluetooth.TransportMode
+import com.creuzerm.thermalbanner.data.CropPreset
+import com.creuzerm.thermalbanner.data.CustomMediaPreset
+import com.creuzerm.thermalbanner.data.DriverSettings
+import com.creuzerm.thermalbanner.data.PrintHistoryEntry
+import com.creuzerm.thermalbanner.data.PrintHistoryStore
+import com.creuzerm.thermalbanner.data.PrintJobKind
+import com.creuzerm.thermalbanner.data.PrinterPrefs
+import com.creuzerm.thermalbanner.data.SavedPrinterProfile
+import com.creuzerm.thermalbanner.protocol.DriverRegistry
+import com.creuzerm.thermalbanner.protocol.M832Protocol
+import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.render.BandSource
+import com.creuzerm.thermalbanner.render.BannerBorderStyle
+import com.creuzerm.thermalbanner.render.BannerFont
+import com.creuzerm.thermalbanner.render.BannerTextStyle
+import com.creuzerm.thermalbanner.render.CalibrationStripSource
+import com.creuzerm.thermalbanner.render.FanFoldCalibrationSource
+import com.creuzerm.thermalbanner.render.ImageBannerSource
+import com.creuzerm.thermalbanner.render.LabelCalibrationSource
+import com.creuzerm.thermalbanner.render.LabelMakerConfig
+import com.creuzerm.thermalbanner.render.LabelMakerSource
+import com.creuzerm.thermalbanner.render.LabelTemplate
+import com.creuzerm.thermalbanner.render.ManualCropRect
+import com.creuzerm.thermalbanner.render.PageGeometry
+import com.creuzerm.thermalbanner.render.PagedImageSource
+import com.creuzerm.thermalbanner.render.PagedPdfSource
+import com.creuzerm.thermalbanner.render.PagedSource
+import com.creuzerm.thermalbanner.render.PdfBannerSource
+import com.creuzerm.thermalbanner.render.TextBannerConfig
+import com.creuzerm.thermalbanner.render.TextBannerSource
+import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
+import com.creuzerm.thermalbanner.render.streamToRaster
+import com.creuzerm.thermalbanner.service.PrintExecutionHost
+import com.creuzerm.thermalbanner.service.PrintForegroundService
+import com.creuzerm.thermalbanner.usb.ThermalUsbTransport
+import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+data class PrintStatus(
+    val isPrinting: Boolean = false,
+    val progress: Float = 0f,
+    val bytesSent: Long = 0L,
+    val totalBytes: Long = 0L,
+    val kbPerSec: Float = 0f,
+    val message: String = "Ready"
+)
+
+data class MediaSelectionState(
+    val uri: Uri? = null,
+    val isPdf: Boolean = false,
+    val displayName: String = "",
+    val printMode: M832Protocol.MediaCategory = M832Protocol.MediaCategory.BANNER,
+    val selectedProfile: M832Protocol.PaperProfile = M832Protocol.PaperProfile.LABEL_4X6,
+    val selectedProfileId: String? = null,
+    val selectedCustomPresetId: String? = null,
+    val cropPreset: CropPreset = CropPreset.AUTO_SMART,
+    val manualCrop: ManualCropRect = ManualCropRect(),
+    val pageRangeExpr: String = "",
+    val reverseOrder: Boolean = false,
+    val autoRotateLandscape: Boolean = true,
+    val autoLength: Boolean = true,
+    val fixedLengthFeet: Float = 3.0f,
+    val seamlessPdfStitch: Boolean = true,
+    val crispBarcodeThreshold: Boolean = true,
+    val adjustments: M832Protocol.ImageAdjustments = M832Protocol.ImageAdjustments(),
+    val showThermalPreview: Boolean = false,
+    val verticalTiles: Int = 1,
+    val printAllTiles: Boolean = true,
+    val tileIndex: Int = 0,
+    val copies: Int = 1,
+    val previewPageIndex: Int = 0,
+    val previewBitmap: Bitmap? = null,
+    val widthInches: Float = 0f,
+    val lengthFeet: Float = 0f,
+    val pageHeightInches: Float = 0f,
+    val pageCount: Int = 0,
+    val estimatedBytes: Long = 0L,
+    val error: String? = null
+)
+
+data class TextPreviewState(
+    val config: TextBannerConfig = TextBannerConfig(),
+    val adjustments: M832Protocol.ImageAdjustments = M832Protocol.ImageAdjustments(),
+    val showThermalPreview: Boolean = false,
+    val printAllTiles: Boolean = true,
+    val previewBitmap: Bitmap? = null,
+    val widthInches: Float = 7.84f,
+    val lengthFeet: Float = 0f,
+    val estimatedBytes: Long = 0L
+)
+
+data class LabelMakerState(
+    val config: LabelMakerConfig = LabelMakerConfig(),
+    val selectedProfile: M832Protocol.PaperProfile = M832Protocol.PaperProfile.LABEL_4X6,
+    val selectedProfileId: String? = null,
+    val selectedCustomPresetId: String? = null,
+    val copies: Int = 1,
+    val showThermalPreview: Boolean = false,
+    val previewBitmap: Bitmap? = null,
+    val estimatedBytes: Long = 0L
+)
+
+data class MainUiState(
+    val settings: DriverSettings = DriverSettings(),
+    val hasBtPermissions: Boolean = false,
+    val isBluetoothEnabled: Boolean = false,
+    val devices: List<BtDeviceItem> = emptyList(),
+    val usbDevices: List<UsbPrinterDevice> = emptyList(),
+    val isScanning: Boolean = false,
+    val isCheckingStatus: Boolean = false,
+    val hardwareStatus: M832Protocol.PrinterHardwareStatus? = null,
+    val textState: TextPreviewState = TextPreviewState(),
+    val mediaState: MediaSelectionState = MediaSelectionState(),
+    val labelMakerState: LabelMakerState = LabelMakerState(),
+    val history: List<PrintHistoryEntry> = emptyList(),
+    val printStatus: PrintStatus = PrintStatus(),
+    val logs: List<String> = emptyList()
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefs = PrinterPrefs(application)
+    private val historyStore = PrintHistoryStore(application)
+    val transport = ThermalBluetoothTransport(application)
+    val usbTransport = ThermalUsbTransport(application)
+
+    private val initialSettings = prefs.load()
+    private val _uiState = MutableStateFlow(
+        MainUiState(
+            settings = initialSettings,
+            mediaState = MediaSelectionState(
+                cropPreset = initialSettings.cropMode,
+                crispBarcodeThreshold = initialSettings.crispBarcodeMode
+            ),
+            history = historyStore.load()
+        )
+    )
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private var scanJob: Job? = null
+    private var printJob: Job? = null
+    private var textPreviewJob: Job? = null
+    private var mediaPreviewJob: Job? = null
+    private var labelMakerPreviewJob: Job? = null
+
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+    init {
+        PrintExecutionHost.onCancelRequested = { cancelPrint() }
+        refreshPermissionsAndDevices()
+        scheduleTextPreview()
+        scheduleLabelMakerPreview()
+    }
+
+    override fun onCleared() {
+        PrintExecutionHost.onCancelRequested = null
+        super.onCleared()
+    }
+
+    fun refreshPermissionsAndDevices() {
+        val hasPerm = transport.hasConnectPermission() && transport.hasScanPermission()
+        val btEnabled = transport.isBluetoothEnabled()
+        val paired = if (hasPerm && btEnabled) transport.getPairedDevices() else emptyList()
+        val usbList = usbTransport.listUsbPrinters()
+
+        _uiState.update { current ->
+            var updatedSettings = current.settings
+            if (updatedSettings.savedPrinters.isEmpty()) {
+                val autoPickBt = paired.firstOrNull { it.isLikelyPrinter }
+                if (autoPickBt != null) {
+                    val family = autoPickBt.detectedProtocol ?: ProtocolFamily.ESC_POS_RASTER
+                    val created = SavedPrinterProfile(
+                        name = autoPickBt.name,
+                        protocolFamily = family,
+                        transportMode = TransportMode.AUTO,
+                        bluetoothMac = autoPickBt.address,
+                        bluetoothDeviceName = autoPickBt.name
+                    )
+                    updatedSettings = updatedSettings.copy(
+                        savedPrinters = listOf(created),
+                        activePrinterId = created.id,
+                        printerMac = created.bluetoothMac,
+                        printerName = created.name
+                    )
+                    prefs.save(updatedSettings)
+                } else if (usbList.isNotEmpty()) {
+                    val firstUsb = usbList.first()
+                    val family = DriverRegistry.detectProtocolForBluetoothName(firstUsb.name)
+                        ?: if (firstUsb.vendorId in setOf(0x0483, 0x0493)) ProtocolFamily.PHOMEMO_M832 else ProtocolFamily.ESC_POS_RASTER
+                    val created = SavedPrinterProfile(
+                        name = firstUsb.name,
+                        protocolFamily = family,
+                        transportMode = TransportMode.USB_OTG,
+                        usbDeviceId = firstUsb.deviceId,
+                        usbVendorId = firstUsb.vendorId,
+                        usbProductId = firstUsb.productId,
+                        usbDeviceName = firstUsb.name
+                    )
+                    updatedSettings = updatedSettings.copy(
+                        savedPrinters = listOf(created),
+                        activePrinterId = created.id,
+                        selectedUsbDeviceId = firstUsb.deviceId
+                    )
+                    prefs.save(updatedSettings)
+                }
+            }
+            current.copy(
+                settings = updatedSettings,
+                hasBtPermissions = hasPerm,
+                isBluetoothEnabled = btEnabled,
+                devices = paired,
+                usbDevices = usbList
+            )
+        }
+    }
+
+    fun startScan() {
+        scanJob?.cancel()
+        if (!transport.hasScanPermission() || !transport.hasConnectPermission()) {
+            appendLog("Cannot scan: Bluetooth permissions missing.")
+            return
+        }
+        if (!transport.isBluetoothEnabled()) {
+            appendLog("Cannot scan: Bluetooth is turned off.")
+            return
+        }
+        _uiState.update { it.copy(isScanning = true) }
+        appendLog("Scanning Classic Bluetooth & BLE for thermal printers...")
+        scanJob = viewModelScope.launch {
+            try {
+                transport.scanDevices(8000L).collect { found ->
+                    _uiState.update { state ->
+                        val existing = state.devices.associateBy { it.address }.toMutableMap()
+                        existing[found.address] = found
+                        val sorted = existing.values.sortedWith(
+                            compareByDescending<BtDeviceItem> { it.isLikelyPrinter }
+                                .thenByDescending { it.isPaired }
+                                .thenBy { it.name }
+                        )
+                        state.copy(devices = sorted)
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(isScanning = false) }
+                appendLog("Scan finished.")
+            }
+        }
+    }
+
+    fun selectActivePrinter(profileId: String) {
+        updateSettings { settings ->
+            val target = settings.savedPrinters.firstOrNull { it.id == profileId } ?: return@updateSettings settings
+            settings.copy(
+                activePrinterId = target.id,
+                printerMac = target.bluetoothMac,
+                printerName = target.name,
+                selectedUsbDeviceId = target.usbDeviceId,
+                transportMode = target.transportMode
+            )
+        }
+        _uiState.value.settings.activePrinter?.let {
+            appendLog("Active printer: ${it.name} (${it.protocolFamily.displayName}, ${it.dpi} DPI)")
+        }
+    }
+
+    fun addPrinterFromTemplate(template: DriverRegistry.PrinterTemplate) {
+        val profile = SavedPrinterProfile.fromTemplate(template)
+        updateSettings { settings ->
+            settings.copy(
+                savedPrinters = settings.savedPrinters + profile,
+                activePrinterId = profile.id,
+                printerMac = null,
+                printerName = profile.name,
+                selectedUsbDeviceId = null,
+                transportMode = profile.transportMode
+            )
+        }
+        appendLog("Added profile \"${profile.name}\" (${profile.dpi} DPI, ${profile.headWidthDots}px). Tap a BT or USB device to link it.")
+    }
+
+    fun deleteSavedPrinter(profileId: String) {
+        val targetName = _uiState.value.settings.savedPrinters.firstOrNull { it.id == profileId }?.name
+        updateSettings { settings ->
+            val remaining = settings.savedPrinters.filterNot { it.id == profileId }
+            val nextActive = if (settings.activePrinterId == profileId) remaining.firstOrNull()?.id else settings.activePrinterId
+            val nextProfile = remaining.firstOrNull { it.id == nextActive }
+            settings.copy(
+                savedPrinters = remaining,
+                activePrinterId = nextActive,
+                printerMac = nextProfile?.bluetoothMac,
+                printerName = nextProfile?.name,
+                selectedUsbDeviceId = nextProfile?.usbDeviceId
+            )
+        }
+        if (targetName != null) {
+            appendLog("Removed printer \"$targetName\"")
+        }
+    }
+
+    fun updateActivePrinter(transform: (SavedPrinterProfile) -> SavedPrinterProfile) {
+        updateSettings { settings ->
+            val active = settings.activePrinter
+            if (active == null) {
+                val created = transform(SavedPrinterProfile(name = "Thermal Printer"))
+                settings.copy(
+                    savedPrinters = listOf(created),
+                    activePrinterId = created.id,
+                    printerMac = created.bluetoothMac,
+                    printerName = created.name,
+                    selectedUsbDeviceId = created.usbDeviceId,
+                    transportMode = created.transportMode
+                )
+            } else {
+                val updated = transform(active)
+                settings.copy(
+                    savedPrinters = settings.savedPrinters.map { if (it.id == active.id) updated else it },
+                    activePrinterId = updated.id,
+                    printerMac = updated.bluetoothMac,
+                    printerName = updated.name,
+                    selectedUsbDeviceId = updated.usbDeviceId,
+                    transportMode = updated.transportMode
+                )
+            }
+        }
+    }
+
+    fun applyProtocolDefaultsToActivePrinter(family: ProtocolFamily) {
+        updateActivePrinter { cur ->
+            val nextTransport = if (family == ProtocolFamily.CAT_BLE_5178 && cur.transportMode == TransportMode.CLASSIC_SPP) {
+                TransportMode.BLE_GATT
+            } else {
+                cur.transportMode
+            }
+            cur.copy(
+                protocolFamily = family,
+                dpi = family.defaultDpi,
+                headWidthDots = family.defaultHeadWidthDots,
+                activeRollWidthDots = family.defaultHeadWidthDots,
+                disconnectTimeoutSec = family.defaultDisconnectTimeoutSec,
+                autoCutMode = family.defaultAutoCut,
+                blockMode = family.defaultBlockMode,
+                bitOrderOverride = null,
+                transportMode = nextTransport
+            )
+        }
+        appendLog("Applied ${family.displayName} defaults (${family.defaultDpi} DPI, ${family.defaultHeadWidthDots}px, ${family.defaultDisconnectTimeoutSec}s drain)")
+    }
+
+    fun selectPrinter(device: BtDeviceItem) {
+        addOrSelectBluetoothDevice(device)
+    }
+
+    fun addOrSelectBluetoothDevice(device: BtDeviceItem) {
+        val current = _uiState.value.settings
+        val existingByMac = current.savedPrinters.firstOrNull { it.bluetoothMac == device.address }
+        if (existingByMac != null) {
+            updateSettings { settings ->
+                val updated = existingByMac.copy(
+                    bluetoothDeviceName = device.name,
+                    transportMode = if (existingByMac.transportMode == TransportMode.USB_OTG) TransportMode.AUTO else existingByMac.transportMode
+                )
+                settings.copy(
+                    savedPrinters = settings.savedPrinters.map { if (it.id == updated.id) updated else it },
+                    activePrinterId = updated.id,
+                    printerMac = updated.bluetoothMac,
+                    printerName = updated.name,
+                    transportMode = updated.transportMode
+                )
+            }
+            appendLog("Selected BT printer: ${existingByMac.name} (${device.address})")
+            return
+        }
+
+        val active = current.activePrinter
+        if (active != null && active.bluetoothMac.isNullOrBlank() && active.usbDeviceId == null) {
+            updateActivePrinter { cur ->
+                cur.copy(
+                    bluetoothMac = device.address,
+                    bluetoothDeviceName = device.name,
+                    transportMode = if (cur.transportMode == TransportMode.USB_OTG) TransportMode.AUTO else cur.transportMode
+                )
+            }
+            appendLog("Linked ${device.name} (${device.address}) to profile \"${active.name}\"")
+            return
+        }
+
+        val family = device.detectedProtocol ?: ProtocolFamily.ESC_POS_RASTER
+        val created = SavedPrinterProfile(
+            name = device.name,
+            protocolFamily = family,
+            transportMode = if (family == ProtocolFamily.CAT_BLE_5178) TransportMode.BLE_GATT else TransportMode.AUTO,
+            bluetoothMac = device.address,
+            bluetoothDeviceName = device.name
+        )
+        updateSettings { settings ->
+            settings.copy(
+                savedPrinters = settings.savedPrinters + created,
+                activePrinterId = created.id,
+                printerMac = created.bluetoothMac,
+                printerName = created.name,
+                transportMode = created.transportMode
+            )
+        }
+        appendLog("Added BT printer: ${created.name} (${family.displayName}, ${created.dpi} DPI)")
+    }
+
+    fun selectUsbPrinter(device: UsbPrinterDevice) {
+        addOrSelectUsbDevice(device)
+    }
+
+    fun addOrSelectUsbDevice(device: UsbPrinterDevice) {
+        if (!device.hasPermission) {
+            usbTransport.requestPermission(device.deviceId) { granted ->
+                refreshPermissionsAndDevices()
+                if (granted) {
+                    bindUsbPrinter(device)
+                    appendLog("USB permission granted for ${device.name}")
+                } else {
+                    appendLog("USB permission denied for ${device.name}")
+                }
+            }
+        } else {
+            bindUsbPrinter(device)
+            appendLog("Selected USB printer: ${device.name}")
+        }
+    }
+
+    private fun bindUsbPrinter(device: UsbPrinterDevice) {
+        val current = _uiState.value.settings
+        val existing = current.savedPrinters.firstOrNull {
+            it.usbDeviceId == device.deviceId ||
+                (it.usbVendorId == device.vendorId && it.usbProductId == device.productId)
+        }
+        if (existing != null) {
+            updateSettings { settings ->
+                val updated = existing.copy(
+                    usbDeviceId = device.deviceId,
+                    usbVendorId = device.vendorId,
+                    usbProductId = device.productId,
+                    usbDeviceName = device.name,
+                    transportMode = TransportMode.USB_OTG
+                )
+                settings.copy(
+                    savedPrinters = settings.savedPrinters.map { if (it.id == updated.id) updated else it },
+                    activePrinterId = updated.id,
+                    selectedUsbDeviceId = device.deviceId,
+                    transportMode = TransportMode.USB_OTG
+                )
+            }
+            return
+        }
+
+        val active = current.activePrinter
+        if (active != null && active.bluetoothMac.isNullOrBlank() && active.usbDeviceId == null) {
+            updateActivePrinter { cur ->
+                cur.copy(
+                    usbDeviceId = device.deviceId,
+                    usbVendorId = device.vendorId,
+                    usbProductId = device.productId,
+                    usbDeviceName = device.name,
+                    transportMode = TransportMode.USB_OTG
+                )
+            }
+            return
+        }
+
+        val family = DriverRegistry.detectProtocolForBluetoothName(device.name)
+            ?: if (device.vendorId in setOf(0x0483, 0x0493)) ProtocolFamily.PHOMEMO_M832 else ProtocolFamily.ESC_POS_RASTER
+        val created = SavedPrinterProfile(
+            name = device.name,
+            protocolFamily = family,
+            transportMode = TransportMode.USB_OTG,
+            usbDeviceId = device.deviceId,
+            usbVendorId = device.vendorId,
+            usbProductId = device.productId,
+            usbDeviceName = device.name
+        )
+        updateSettings { settings ->
+            settings.copy(
+                savedPrinters = settings.savedPrinters + created,
+                activePrinterId = created.id,
+                selectedUsbDeviceId = device.deviceId,
+                transportMode = TransportMode.USB_OTG
+            )
+        }
+    }
+
+    fun queryPrinterStatus() {
+        if (_uiState.value.isCheckingStatus || _uiState.value.printStatus.isPrinting) return
+        val settings = _uiState.value.settings
+        val profile = resolveEffectiveProfile(settings)
+        _uiState.update { it.copy(isCheckingStatus = true) }
+        viewModelScope.launch {
+            try {
+                val status = TransportLockManager.withDeviceLock(profile.deviceLockKey) {
+                    if (profile.transportMode == TransportMode.USB_OTG) {
+                        val usbId = usbTransport.resolveDeviceId(profile.usbDeviceId, profile.usbVendorId, profile.usbProductId)
+                            ?: throw IllegalStateException("No USB printer selected or connected")
+                        usbTransport.queryStatus(usbId, profile.driver, ::appendLog)
+                    } else {
+                        val mac = profile.bluetoothMac ?: throw IllegalStateException("No Bluetooth printer selected")
+                        transport.queryStatus(
+                            macAddress = mac,
+                            transportMode = profile.transportMode,
+                            driver = profile.driver,
+                            preferredBleCharHints = profile.bleCharHints,
+                            onLog = ::appendLog
+                        )
+                    }
+                }
+                _uiState.update { it.copy(hardwareStatus = status) }
+            } catch (t: Throwable) {
+                appendLog("Status check failed: ${t.message}")
+            } finally {
+                _uiState.update { it.copy(isCheckingStatus = false) }
+            }
+        }
+    }
+
+    fun updateSettings(transform: (DriverSettings) -> DriverSettings) {
+        _uiState.update { state ->
+            val next = transform(state.settings)
+            prefs.save(next)
+            state.copy(settings = next)
+        }
+        scheduleTextPreview()
+        scheduleLabelMakerPreview()
+        if (_uiState.value.mediaState.uri != null) {
+            scheduleMediaPreview()
+        }
+    }
+
+    fun addCustomPreset(
+        name: String,
+        widthMm: Float,
+        heightMm: Float,
+        category: M832Protocol.MediaCategory,
+        mediaType: M832Protocol.MediaType
+    ) {
+        val cleanName = name.trim().ifBlank { "${widthMm.toInt()}x${heightMm.toInt()}mm" }
+        val preset = CustomMediaPreset(
+            id = UUID.randomUUID().toString().take(8),
+            name = cleanName,
+            widthMm = widthMm.coerceIn(15f, 216f),
+            heightMm = heightMm.coerceIn(15f, 9750f),
+            category = category,
+            mediaType = mediaType
+        )
+        updateSettings { it.copy(customPresets = it.customPresets + preset) }
+        appendLog("Added custom preset: $cleanName (${widthMm}x${heightMm}mm)")
+    }
+
+    fun deleteCustomPreset(id: String) {
+        updateSettings { s -> s.copy(customPresets = s.customPresets.filterNot { it.id == id }) }
+    }
+
+    fun setSharedBannerText(text: String) {
+        updateTextConfig { it.copy(text = text) }
+        appendLog("Loaded shared text into Banner Studio (${text.length} chars)")
+    }
+
+    fun updateTextConfig(transform: (TextBannerConfig) -> TextBannerConfig) {
+        _uiState.update { state ->
+            state.copy(textState = state.textState.copy(config = transform(state.textState.config)))
+        }
+        scheduleTextPreview()
+    }
+
+    fun updateTextState(transform: (TextPreviewState) -> TextPreviewState) {
+        _uiState.update { state ->
+            state.copy(textState = transform(state.textState))
+        }
+        scheduleTextPreview()
+    }
+
+    fun updateLabelMaker(transform: (LabelMakerState) -> LabelMakerState) {
+        _uiState.update { state ->
+            state.copy(labelMakerState = transform(state.labelMakerState))
+        }
+        scheduleLabelMakerPreview()
+    }
+
+    fun setMediaUri(uri: Uri, mimeType: String?, displayName: String) {
+        val isPdf = mimeType?.contains("pdf", ignoreCase = true) == true ||
+            uri.toString().endsWith(".pdf", ignoreCase = true)
+        _uiState.update { state ->
+            state.copy(
+                mediaState = state.mediaState.copy(
+                    uri = uri,
+                    isPdf = isPdf,
+                    displayName = displayName,
+                    previewPageIndex = 0,
+                    error = null
+                )
+            )
+        }
+        scheduleMediaPreview()
+    }
+
+    fun setPrintMode(mode: M832Protocol.MediaCategory) {
+        _uiState.update { state ->
+            val capProfiles = state.settings.effectiveCapabilities.paperProfiles
+                .filter { it.category == mode }
+            val nextProfileId = capProfiles.firstOrNull()?.id
+            val curProfile = state.mediaState.selectedProfile
+            val nextProfile = when (mode) {
+                M832Protocol.MediaCategory.BANNER -> M832Protocol.PaperProfile.BANNER_LETTER_SAFE
+                M832Protocol.MediaCategory.FANFOLD -> if (curProfile.category == mode) curProfile else M832Protocol.PaperProfile.FANFOLD_LETTER
+                M832Protocol.MediaCategory.LABEL -> if (curProfile.category == mode) curProfile else M832Protocol.PaperProfile.LABEL_4X6
+            }
+            state.copy(
+                mediaState = state.mediaState.copy(
+                    printMode = mode,
+                    selectedProfile = nextProfile,
+                    selectedProfileId = nextProfileId,
+                    selectedCustomPresetId = null,
+                    previewPageIndex = 0
+                )
+            )
+        }
+        if (_uiState.value.mediaState.uri != null) {
+            scheduleMediaPreview()
+        }
+    }
+
+    fun updateMediaOptions(transform: (MediaSelectionState) -> MediaSelectionState) {
+        _uiState.update { state ->
+            state.copy(mediaState = transform(state.mediaState))
+        }
+        if (_uiState.value.mediaState.uri != null) {
+            scheduleMediaPreview()
+        }
+    }
+
+    private fun resolveMediaGeometry(media: MediaSelectionState, settings: DriverSettings): PageGeometry {
+        val dpi = settings.effectiveDpi
+        val headDots = settings.effectiveHeadWidthDots
+        val custom = media.selectedCustomPresetId?.let { id ->
+            settings.customPresets.firstOrNull { it.id == id }
+        }
+        if (custom != null) {
+            return PageGeometry.fromCustomPreset(custom, dpi, headDots)
+        }
+        val capProfiles = settings.effectiveCapabilities.paperProfiles
+        val capMatch = media.selectedProfileId?.let { id -> capProfiles.firstOrNull { it.id == id } }
+            ?: capProfiles.firstOrNull { it.id == media.selectedProfile.name }
+            ?: capProfiles.firstOrNull { it.category == media.printMode }
+        return if (capMatch != null) {
+            PageGeometry.fromProfileOption(capMatch)
+        } else {
+            PageGeometry.fromProfile(media.selectedProfile)
+        }
+    }
+
+    private fun resolveLabelMakerGeometry(lm: LabelMakerState, settings: DriverSettings): PageGeometry {
+        val dpi = settings.effectiveDpi
+        val headDots = settings.effectiveHeadWidthDots
+        val custom = lm.selectedCustomPresetId?.let { id ->
+            settings.customPresets.firstOrNull { it.id == id }
+        }
+        if (custom != null) {
+            return PageGeometry.fromCustomPreset(custom, dpi, headDots)
+        }
+        val capProfiles = settings.effectiveCapabilities.paperProfiles
+            .filter { it.category == M832Protocol.MediaCategory.LABEL }
+        val capMatch = lm.selectedProfileId?.let { id -> capProfiles.firstOrNull { it.id == id } }
+            ?: capProfiles.firstOrNull { it.id == lm.selectedProfile.name }
+            ?: capProfiles.firstOrNull()
+        return if (capMatch != null) {
+            PageGeometry.fromProfileOption(capMatch)
+        } else {
+            PageGeometry.fromProfile(lm.selectedProfile)
+        }
+    }
+
+    private fun resolveEffectiveProfile(settings: DriverSettings): SavedPrinterProfile {
+        return settings.activePrinter ?: SavedPrinterProfile(
+            id = "legacy",
+            name = settings.printerName ?: "Thermal Printer",
+            protocolFamily = ProtocolFamily.PHOMEMO_M832,
+            transportMode = settings.transportMode,
+            bluetoothMac = settings.printerMac,
+            bluetoothDeviceName = settings.printerName,
+            usbDeviceId = settings.selectedUsbDeviceId,
+            dpi = settings.effectiveDpi,
+            headWidthDots = settings.effectiveHeadWidthDots,
+            activeRollWidthDots = settings.effectiveRollWidthDots,
+            disconnectTimeoutSec = settings.drainSeconds,
+            darkness = settings.darkness,
+            ditherMode = settings.ditherMode,
+            blockMode = settings.blockMode,
+            pacingDelayMs = settings.pacingDelayMs,
+            tearFeedUnits = settings.tearFeedUnits,
+            cooldownEveryFeet = settings.cooldownEveryFeet,
+            cooldownSeconds = settings.cooldownSeconds,
+            fanFoldMediaType = settings.fanFoldMediaType,
+            labelMediaType = settings.labelMediaType,
+            labelAlignment = settings.labelAlignment,
+            labelHorizontalOffsetMm = settings.labelHorizontalOffsetMm,
+            fanFoldLengthTrimMm = settings.fanFoldLengthTrimMm,
+            labelPostFeedUnits = settings.labelPostFeedUnits
+        )
+    }
+
+    private fun scheduleTextPreview() {
+        textPreviewJob?.cancel()
+        textPreviewJob = viewModelScope.launch {
+            delay(80L)
+            val state = _uiState.value
+            val settings = state.settings
+            val dpi = settings.effectiveDpi
+            val widthDots = settings.effectiveRollWidthDots
+            val driver = settings.effectiveDriver
+            val textSt = state.textState
+            val result = withContext(Dispatchers.Default) {
+                val source = TextBannerSource(widthDots, textSt.config, dpi)
+                try {
+                    val rawBmp = source.renderPreview(1400)
+                    val finalBmp = if (textSt.showThermalPreview) {
+                        renderThermalPreviewBitmap(rawBmp, settings.effectiveDitherMode, textSt.adjustments).also {
+                            rawBmp.recycle()
+                        }
+                    } else rawBmp
+                    val perTileEst = driver.estimateJobBytes(
+                        widthDots = source.widthDots,
+                        totalHeightDots = source.totalHeightDots,
+                        blockMode = settings.effectiveBlockMode,
+                        darkness = settings.effectiveDarkness,
+                        tearFeedUnits = settings.effectiveTearFeedUnits,
+                        autoCutMode = settings.effectiveAutoCutMode
+                    )
+                    val totalEst = if (textSt.printAllTiles) perTileEst * textSt.config.verticalTiles else perTileEst
+                    Triple(finalBmp, source.lengthFeet, totalEst)
+                } finally {
+                    source.close()
+                }
+            }
+            _uiState.update { cur ->
+                cur.copy(
+                    textState = cur.textState.copy(
+                        previewBitmap = result.first,
+                        widthInches = settings.effectiveRollWidthInches * textSt.config.verticalTiles,
+                        lengthFeet = result.second,
+                        estimatedBytes = result.third
+                    )
+                )
+            }
+        }
+    }
+
+    private fun scheduleLabelMakerPreview() {
+        labelMakerPreviewJob?.cancel()
+        labelMakerPreviewJob = viewModelScope.launch {
+            delay(80L)
+            val state = _uiState.value
+            val lm = state.labelMakerState
+            val settings = state.settings
+            val geom = resolveLabelMakerGeometry(lm, settings)
+            val driver = settings.effectiveDriver
+            val result = withContext(Dispatchers.Default) {
+                val source = LabelMakerSource(
+                    geometry = geom,
+                    config = lm.config,
+                    alignment = settings.effectiveLabelAlignment,
+                    horizontalOffsetMm = settings.effectiveLabelHorizontalOffsetMm,
+                    headWidthDots = settings.effectiveHeadWidthDots
+                )
+                try {
+                    val rawBmp = source.renderPagePreview(0, 900)
+                    val finalBmp = if (lm.showThermalPreview) {
+                        renderThermalPreviewBitmap(rawBmp, M832Protocol.DitherMode.THRESHOLD, M832Protocol.ImageAdjustments()).also {
+                            rawBmp.recycle()
+                        }
+                    } else rawBmp
+                    val est = driver.estimatePagedJobBytes(
+                        widthDots = source.outputWidthDots,
+                        pageHeightDots = source.pageHeightDots,
+                        pageCount = lm.copies.coerceAtLeast(1),
+                        darkness = settings.effectiveDarkness,
+                        mediaType = settings.effectiveLabelMediaType,
+                        perPageFeedUnits = settings.effectiveLabelPostFeedUnits,
+                        autoCutMode = settings.effectiveAutoCutMode
+                    )
+                    finalBmp to est
+                } finally {
+                    source.close()
+                }
+            }
+            _uiState.update { cur ->
+                cur.copy(
+                    labelMakerState = cur.labelMakerState.copy(
+                        previewBitmap = result.first,
+                        estimatedBytes = result.second
+                    )
+                )
+            }
+        }
+    }
+
+    private fun scheduleMediaPreview() {
+        mediaPreviewJob?.cancel()
+        mediaPreviewJob = viewModelScope.launch {
+            delay(80L)
+            val state = _uiState.value
+            val media = state.mediaState
+            val settings = state.settings
+            if (media.uri == null) return@launch
+            val dpi = settings.effectiveDpi
+            val driver = settings.effectiveDriver
+            try {
+                if (media.printMode == M832Protocol.MediaCategory.BANNER) {
+                    val widthDots = settings.effectiveRollWidthDots
+                    val result = withContext(Dispatchers.IO) {
+                        val source = openBannerMediaSource(media, widthDots, media.tileIndex, dpi)
+                        try {
+                            val rawBmp = source.renderPreview(1400)
+                            val finalBmp = if (media.showThermalPreview) {
+                                renderThermalPreviewBitmap(rawBmp, settings.effectiveDitherMode, media.adjustments).also {
+                                    rawBmp.recycle()
+                                }
+                            } else rawBmp
+                            val est = driver.estimateJobBytes(
+                                widthDots = source.widthDots,
+                                totalHeightDots = source.totalHeightDots,
+                                blockMode = settings.effectiveBlockMode,
+                                darkness = settings.effectiveDarkness,
+                                tearFeedUnits = settings.effectiveTearFeedUnits,
+                                autoCutMode = settings.effectiveAutoCutMode
+                            ) * if (media.printAllTiles) media.verticalTiles else 1
+                            val pages = (source as? PdfBannerSource)?.pageCount ?: 1
+                            Triple(finalBmp, source.lengthFeet, Pair(est, pages))
+                        } finally {
+                            source.close()
+                        }
+                    }
+                    _uiState.update { cur ->
+                        cur.copy(
+                            mediaState = cur.mediaState.copy(
+                                previewBitmap = result.first,
+                                widthInches = settings.effectiveRollWidthInches * media.verticalTiles,
+                                lengthFeet = result.second,
+                                pageHeightInches = result.second * 12f,
+                                estimatedBytes = result.third.first,
+                                pageCount = result.third.second,
+                                error = null
+                            )
+                        )
+                    }
+                } else {
+                    val geom = resolveMediaGeometry(media, settings)
+                    val isLabel = geom.category == M832Protocol.MediaCategory.LABEL
+                    val mediaType = if (isLabel) settings.effectiveLabelMediaType else settings.effectiveFanFoldMediaType
+                    val dither = if (isLabel && media.crispBarcodeThreshold) M832Protocol.DitherMode.THRESHOLD else settings.effectiveDitherMode
+                    val perPageFeed = if (isLabel) settings.effectiveLabelPostFeedUnits else 0
+                    val result = withContext(Dispatchers.IO) {
+                        val source = openPagedMediaSource(media, settings, geom)
+                        try {
+                            val clampedPage = media.previewPageIndex.coerceIn(0, (source.pageCount - 1).coerceAtLeast(0))
+                            val rawBmp = source.renderPagePreview(clampedPage, 1000)
+                            val finalBmp = if (media.showThermalPreview) {
+                                renderThermalPreviewBitmap(rawBmp, dither, media.adjustments).also {
+                                    rawBmp.recycle()
+                                }
+                            } else rawBmp
+                            val est = driver.estimatePagedJobBytes(
+                                widthDots = source.outputWidthDots,
+                                pageHeightDots = source.pageHeightDots,
+                                pageCount = source.pageCount * media.copies.coerceAtLeast(1),
+                                darkness = settings.effectiveDarkness,
+                                mediaType = mediaType,
+                                perPageFeedUnits = perPageFeed,
+                                autoCutMode = settings.effectiveAutoCutMode
+                            )
+                            Triple(finalBmp, clampedPage, Triple(est, source.pageCount, source.pageHeightDots))
+                        } finally {
+                            source.close()
+                        }
+                    }
+                    _uiState.update { cur ->
+                        cur.copy(
+                            mediaState = cur.mediaState.copy(
+                                previewBitmap = result.first,
+                                previewPageIndex = result.second,
+                                widthInches = geom.widthInches,
+                                pageHeightInches = result.third.third / geom.dpi.toFloat(),
+                                lengthFeet = (result.third.third * result.third.second) / (12f * geom.dpi),
+                                estimatedBytes = result.third.first,
+                                pageCount = result.third.second,
+                                error = null
+                            )
+                        )
+                    }
+                }
+            } catch (t: Throwable) {
+                _uiState.update { cur ->
+                    cur.copy(mediaState = cur.mediaState.copy(error = t.message ?: "Failed to load file"))
+                }
+            }
+        }
+    }
+
+    private suspend fun openBannerMediaSource(
+        media: MediaSelectionState,
+        widthDots: Int,
+        tileIdx: Int,
+        dpi: Int
+    ): BandSource {
+        val resolver = getApplication<Application>().contentResolver
+        val uri = media.uri ?: throw IllegalStateException("No file selected")
+        return if (media.isPdf) {
+            val pfd: ParcelFileDescriptor = resolver.openFileDescriptor(uri, "r")
+                ?: throw IllegalStateException("Cannot open PDF file descriptor")
+            PdfBannerSource(
+                widthDots = widthDots,
+                pfd = pfd,
+                seamlessStitch = media.seamlessPdfStitch,
+                autoRotateLandscapePages = media.autoRotateLandscape,
+                dpi = dpi
+            )
+        } else {
+            ImageBannerSource.fromUri(
+                resolver = resolver,
+                uri = uri,
+                widthDots = widthDots,
+                autoRotateLandscape = media.autoRotateLandscape,
+                targetLengthFeet = if (media.autoLength) null else media.fixedLengthFeet,
+                verticalTiles = media.verticalTiles,
+                tileIndex = tileIdx,
+                dpi = dpi
+            )
+        }
+    }
+
+    private suspend fun openPagedMediaSource(
+        media: MediaSelectionState,
+        settings: DriverSettings,
+        geom: PageGeometry
+    ): PagedSource {
+        val resolver = getApplication<Application>().contentResolver
+        val uri = media.uri ?: throw IllegalStateException("No file selected")
+        val isLabel = geom.category == M832Protocol.MediaCategory.LABEL
+        val alignment = if (isLabel) settings.effectiveLabelAlignment else M832Protocol.LabelAlignment.NATIVE_AUTO
+        val offsetMm = if (isLabel) settings.effectiveLabelHorizontalOffsetMm else 0f
+        val trimMm = if (!isLabel) settings.effectiveFanFoldLengthTrimMm else 0f
+        val effectiveCrop = if (isLabel) media.cropPreset else CropPreset.FULL_PAGE
+        val headDots = settings.effectiveHeadWidthDots
+
+        return if (media.isPdf) {
+            val pfd = resolver.openFileDescriptor(uri, "r")
+                ?: throw IllegalStateException("Cannot open PDF file descriptor")
+            PagedPdfSource(
+                geometry = geom,
+                pfd = pfd,
+                cropPreset = effectiveCrop,
+                manualCrop = media.manualCrop,
+                pageRangeExpr = media.pageRangeExpr,
+                reverseOrder = media.reverseOrder,
+                alignment = alignment,
+                horizontalOffsetMm = offsetMm,
+                sheetLengthTrimMm = trimMm,
+                headWidthDots = headDots
+            )
+        } else {
+            PagedImageSource.fromUri(
+                resolver = resolver,
+                uri = uri,
+                geometry = geom,
+                cropPreset = effectiveCrop,
+                manualCrop = media.manualCrop,
+                alignment = alignment,
+                horizontalOffsetMm = offsetMm,
+                sheetLengthTrimMm = trimMm,
+                headWidthDots = headDots
+            )
+        }
+    }
+
+    fun printTextBanner() {
+        val state = _uiState.value
+        val settings = state.settings
+        val textSt = state.textState
+        val cfg = textSt.config
+        val dpi = settings.effectiveDpi
+        val widthDots = settings.effectiveRollWidthDots
+        recordHistory(
+            title = "Text Banner: ${cfg.text.lineSequence().firstOrNull()?.take(24) ?: "Banner"}",
+            summary = "${String.format(Locale.US, "%.1f ft", textSt.lengthFeet)} • ${settings.activePrinter?.name ?: "Printer"}",
+            kind = PrintJobKind.TEXT_BANNER,
+            payloadJson = JSONObject().apply {
+                put("text", cfg.text)
+                put("font", cfg.font.name)
+                put("style", cfg.textStyle.name)
+                put("border", cfg.borderStyle.name)
+                put("autoLength", cfg.autoLength)
+                put("fixedLengthFeet", cfg.fixedLengthFeet.toDouble())
+                put("tiles", cfg.verticalTiles)
+            }.toString()
+        )
+        val tileIndices = if (cfg.verticalTiles > 1 && textSt.printAllTiles) {
+            (0 until cfg.verticalTiles).toList()
+        } else {
+            listOf(cfg.tileIndex.coerceIn(0, cfg.verticalTiles - 1))
+        }
+        launchTiledBannerPrintJob(
+            jobLabel = if (cfg.verticalTiles > 1) "Mega-Banner (${tileIndices.size} strip)" else "Text Banner",
+            adjustments = textSt.adjustments,
+            tileIndices = tileIndices
+        ) { tile ->
+            TextBannerSource(widthDots, cfg.copy(tileIndex = tile), dpi)
+        }
+    }
+
+    fun printLabelMaker() {
+        val state = _uiState.value
+        val lm = state.labelMakerState
+        val settings = state.settings
+        val geom = resolveLabelMakerGeometry(lm, settings)
+        val cfg = lm.config
+        recordHistory(
+            title = "${cfg.template.displayName}: ${cfg.title.take(22)}",
+            summary = "${geom.displayName} • ${lm.copies} copy",
+            kind = PrintJobKind.LABEL_MAKER,
+            payloadJson = JSONObject().apply {
+                put("template", cfg.template.name)
+                put("title", cfg.title)
+                put("subtitle", cfg.subtitle)
+                put("payload", cfg.payload)
+                put("wifiSsid", cfg.wifiSsid)
+                put("wifiPass", cfg.wifiPassword)
+                put("wifiSec", cfg.wifiSecurity)
+                put("addrFrom", cfg.addressFrom)
+                put("addrTo", cfg.addressTo)
+                put("border", cfg.includeBorder)
+                put("profile", lm.selectedProfile.name)
+                put("profileId", lm.selectedProfileId ?: "")
+                put("copies", lm.copies)
+            }.toString()
+        )
+        launchPagedPrintJob(
+            jobLabel = "${cfg.template.displayName} (${geom.displayName})",
+            mediaType = settings.effectiveLabelMediaType,
+            ditherMode = M832Protocol.DitherMode.THRESHOLD,
+            perPageFeedUnits = settings.effectiveLabelPostFeedUnits,
+            copies = lm.copies,
+            adjustments = M832Protocol.ImageAdjustments()
+        ) {
+            LabelMakerSource(
+                geometry = geom,
+                config = cfg,
+                alignment = settings.effectiveLabelAlignment,
+                horizontalOffsetMm = settings.effectiveLabelHorizontalOffsetMm,
+                headWidthDots = settings.effectiveHeadWidthDots
+            )
+        }
+    }
+
+    fun printMediaBanner() {
+        val state = _uiState.value
+        val media = state.mediaState
+        if (media.uri == null) {
+            appendLog("Select an image or PDF first.")
+            return
+        }
+        val settings = state.settings
+        if (media.printMode == M832Protocol.MediaCategory.BANNER) {
+            val dpi = settings.effectiveDpi
+            val widthDots = settings.effectiveRollWidthDots
+            recordHistory(
+                title = "Banner: ${media.displayName}",
+                summary = "${String.format(Locale.US, "%.2f ft", media.lengthFeet)} • ${settings.activePrinter?.name ?: "Printer"}",
+                kind = PrintJobKind.MEDIA_JOB,
+                payloadJson = JSONObject().apply {
+                    put("uri", media.uri.toString())
+                    put("isPdf", media.isPdf)
+                    put("name", media.displayName)
+                    put("mode", media.printMode.name)
+                }.toString()
+            )
+            val tileIndices = if (!media.isPdf && media.verticalTiles > 1 && media.printAllTiles) {
+                (0 until media.verticalTiles).toList()
+            } else {
+                listOf(media.tileIndex.coerceIn(0, media.verticalTiles - 1))
+            }
+            launchTiledBannerPrintJob(
+                jobLabel = if (media.isPdf) "PDF Banner" else "Image Banner",
+                adjustments = media.adjustments,
+                tileIndices = tileIndices
+            ) { tile ->
+                openBannerMediaSource(media, widthDots, tile, dpi)
+            }
+        } else {
+            val geom = resolveMediaGeometry(media, settings)
+            val isLabel = geom.category == M832Protocol.MediaCategory.LABEL
+            val customPreset = media.selectedCustomPresetId?.let { id ->
+                settings.customPresets.firstOrNull { it.id == id }
+            }
+            val mediaType = customPreset?.mediaType ?: if (isLabel) settings.effectiveLabelMediaType else settings.effectiveFanFoldMediaType
+            val darkness = customPreset?.darkness ?: settings.effectiveDarkness
+            val dither = if (isLabel && media.crispBarcodeThreshold) M832Protocol.DitherMode.THRESHOLD else settings.effectiveDitherMode
+            val perPageFeed = if (isLabel) settings.effectiveLabelPostFeedUnits else 0
+
+            recordHistory(
+                title = "${geom.displayName}: ${media.displayName}",
+                summary = "${media.pageCount.coerceAtLeast(1)} pg × ${media.copies}",
+                kind = PrintJobKind.MEDIA_JOB,
+                payloadJson = JSONObject().apply {
+                    put("uri", media.uri.toString())
+                    put("isPdf", media.isPdf)
+                    put("name", media.displayName)
+                    put("mode", media.printMode.name)
+                    put("profile", media.selectedProfile.name)
+                    put("profileId", media.selectedProfileId ?: "")
+                }.toString()
+            )
+            launchPagedPrintJob(
+                jobLabel = geom.displayName,
+                mediaType = mediaType,
+                darknessOverride = darkness,
+                ditherMode = dither,
+                perPageFeedUnits = perPageFeed,
+                copies = media.copies,
+                adjustments = media.adjustments
+            ) {
+                openPagedMediaSource(media, settings, geom)
+            }
+        }
+    }
+
+    fun reprintHistoryEntry(entry: PrintHistoryEntry) {
+        val obj = runCatching { JSONObject(entry.payloadJson) }.getOrNull() ?: return
+        when (entry.kind) {
+            PrintJobKind.TEXT_BANNER -> {
+                updateTextConfig {
+                    TextBannerConfig(
+                        text = obj.optString("text", "BANNER"),
+                        font = runCatching { BannerFont.valueOf(obj.optString("font")) }.getOrDefault(BannerFont.SANS_BOLD),
+                        textStyle = runCatching { BannerTextStyle.valueOf(obj.optString("style")) }.getOrDefault(BannerTextStyle.OUTLINE),
+                        borderStyle = runCatching { BannerBorderStyle.valueOf(obj.optString("border")) }.getOrDefault(BannerBorderStyle.DOUBLE_LINE),
+                        autoLength = obj.optBoolean("autoLength", true),
+                        fixedLengthFeet = obj.optDouble("fixedLengthFeet", 4.0).toFloat(),
+                        verticalTiles = obj.optInt("tiles", 1)
+                    )
+                }
+                printTextBanner()
+            }
+            PrintJobKind.LABEL_MAKER -> {
+                updateLabelMaker { st ->
+                    st.copy(
+                        selectedProfile = runCatching { M832Protocol.PaperProfile.valueOf(obj.optString("profile")) }
+                            .getOrDefault(M832Protocol.PaperProfile.LABEL_4X6),
+                        selectedProfileId = obj.optString("profileId", "").takeIf { it.isNotBlank() },
+                        copies = obj.optInt("copies", 1),
+                        config = LabelMakerConfig(
+                            template = runCatching { LabelTemplate.valueOf(obj.optString("template")) }.getOrDefault(LabelTemplate.QR_TEXT),
+                            title = obj.optString("title", ""),
+                            subtitle = obj.optString("subtitle", ""),
+                            payload = obj.optString("payload", ""),
+                            wifiSsid = obj.optString("wifiSsid", ""),
+                            wifiPassword = obj.optString("wifiPass", ""),
+                            wifiSecurity = obj.optString("wifiSec", "WPA"),
+                            addressFrom = obj.optString("addrFrom", ""),
+                            addressTo = obj.optString("addrTo", ""),
+                            includeBorder = obj.optBoolean("border", true)
+                        )
+                    )
+                }
+                printLabelMaker()
+            }
+            PrintJobKind.MEDIA_JOB -> {
+                val uri = Uri.parse(obj.getString("uri"))
+                val isPdf = obj.optBoolean("isPdf", false)
+                val name = obj.optString("name", "Saved File")
+                val mode = runCatching { M832Protocol.MediaCategory.valueOf(obj.optString("mode")) }
+                    .getOrDefault(M832Protocol.MediaCategory.BANNER)
+                val prof = runCatching { M832Protocol.PaperProfile.valueOf(obj.optString("profile")) }
+                    .getOrDefault(M832Protocol.PaperProfile.LABEL_4X6)
+                val profId = obj.optString("profileId", "").takeIf { it.isNotBlank() }
+                _uiState.update { st ->
+                    st.copy(
+                        mediaState = st.mediaState.copy(
+                            uri = uri,
+                            isPdf = isPdf,
+                            displayName = name,
+                            printMode = mode,
+                            selectedProfile = prof,
+                            selectedProfileId = profId
+                        )
+                    )
+                }
+                printMediaBanner()
+            }
+        }
+    }
+
+    fun clearHistory() {
+        historyStore.clear()
+        _uiState.update { it.copy(history = emptyList()) }
+    }
+
+    fun printCalibrationStrip() {
+        val state = _uiState.value
+        val settings = state.settings
+        val dpi = settings.effectiveDpi
+        val widthDots = settings.effectiveRollWidthDots
+        val title = settings.activePrinter?.name ?: "THERMAL"
+        launchTiledBannerPrintJob("Calibration Strip (1.2\")", M832Protocol.ImageAdjustments(), listOf(0)) {
+            CalibrationStripSource(widthDots = widthDots, dpi = dpi, printerTitle = title)
+        }
+    }
+
+    fun printLabelCalibration() {
+        val state = _uiState.value
+        val settings = state.settings
+        val geom = resolveLabelMakerGeometry(state.labelMakerState, settings)
+        launchPagedPrintJob(
+            jobLabel = "${geom.displayName} Test",
+            mediaType = settings.effectiveLabelMediaType,
+            ditherMode = M832Protocol.DitherMode.THRESHOLD,
+            perPageFeedUnits = settings.effectiveLabelPostFeedUnits,
+            copies = 1
+        ) {
+            LabelCalibrationSource(
+                geometry = geom,
+                alignment = settings.effectiveLabelAlignment,
+                horizontalOffsetMm = settings.effectiveLabelHorizontalOffsetMm,
+                headWidthDots = settings.effectiveHeadWidthDots
+            )
+        }
+    }
+
+    fun printFanFoldCalibration() {
+        val state = _uiState.value
+        val settings = state.settings
+        val fanFoldOpt = settings.effectiveCapabilities.paperProfiles
+            .firstOrNull { it.category == M832Protocol.MediaCategory.FANFOLD }
+        val geom = fanFoldOpt?.let { PageGeometry.fromProfileOption(it) }
+            ?: PageGeometry.fromProfile(M832Protocol.PaperProfile.FANFOLD_LETTER)
+        launchPagedPrintJob(
+            jobLabel = "${geom.displayName} Test",
+            mediaType = settings.effectiveFanFoldMediaType,
+            ditherMode = M832Protocol.DitherMode.THRESHOLD,
+            perPageFeedUnits = 0,
+            copies = 1
+        ) {
+            FanFoldCalibrationSource(
+                geometry = geom,
+                mediaType = settings.effectiveFanFoldMediaType,
+                lengthTrimMm = settings.effectiveFanFoldLengthTrimMm
+            )
+        }
+    }
+
+    fun feedPaper(lines: Int = 6) {
+        val settings = _uiState.value.settings
+        val profile = resolveEffectiveProfile(settings)
+        if (!ensureTransportReady(profile)) return
+        if (_uiState.value.printStatus.isPrinting) return
+
+        printJob = viewModelScope.launch {
+            val payload = profile.driver.buildFeedOnly(lines)
+            _uiState.update {
+                it.copy(printStatus = PrintStatus(isPrinting = true, totalBytes = payload.size.toLong(), message = "Feeding paper..."))
+            }
+            try {
+                TransportLockManager.withDeviceLock(profile.deviceLockKey) {
+                    sendStreamOverActiveTransport(
+                        profile = profile,
+                        totalBytes = payload.size.toLong(),
+                        jobLabel = "Feed Paper",
+                        drainOverride = 2
+                    ) { writeChunk -> writeChunk(payload) }
+                }
+                _uiState.update { it.copy(printStatus = PrintStatus(message = "Feed complete")) }
+            } catch (t: Throwable) {
+                appendLog("Feed error: ${t.message}")
+                _uiState.update { it.copy(printStatus = PrintStatus(message = "Error: ${t.message}")) }
+            }
+        }
+    }
+
+    fun cancelPrint() {
+        printJob?.cancel()
+        PrintForegroundService.stop(getApplication())
+        appendLog("Print job cancelled by user.")
+        _uiState.update { it.copy(printStatus = PrintStatus(message = "Cancelled")) }
+    }
+
+    private fun launchTiledBannerPrintJob(
+        jobLabel: String,
+        adjustments: M832Protocol.ImageAdjustments,
+        tileIndices: List<Int>,
+        createSource: suspend (tileIndex: Int) -> BandSource
+    ) {
+        val settings = _uiState.value.settings
+        val profile = resolveEffectiveProfile(settings)
+        if (!ensureTransportReady(profile)) return
+        if (_uiState.value.printStatus.isPrinting) return
+
+        val driver = profile.driver
+        printJob = viewModelScope.launch {
+            PrintForegroundService.startOrUpdate(getApplication(), "Printing $jobLabel (${profile.name})", 0f)
+            _uiState.update {
+                it.copy(printStatus = PrintStatus(isPrinting = true, message = "Preparing $jobLabel..."))
+            }
+            try {
+                val totalTiles = tileIndices.size
+                val cooldownLines = profile.cooldownEveryFeet * 12 * profile.dpi
+                for ((idx, tile) in tileIndices.withIndex()) {
+                    var source: BandSource? = null
+                    try {
+                        source = withContext(Dispatchers.IO) { createSource(tile) }
+                        val stripLabel = if (totalTiles > 1) "$jobLabel (Strip ${idx + 1}/$totalTiles)" else jobLabel
+                        val totalBytes = driver.estimateJobBytes(
+                            widthDots = source.widthDots,
+                            totalHeightDots = source.totalHeightDots,
+                            blockMode = profile.blockMode,
+                            darkness = profile.darkness,
+                            tearFeedUnits = profile.tearFeedUnits,
+                            autoCutMode = profile.autoCutMode
+                        )
+                        appendLog(
+                            "Starting $stripLabel on ${profile.name} (${profile.protocolFamily.displayName}, ${profile.dpi} DPI): " +
+                                "${source.widthDots}x${source.totalHeightDots}px (${"%.2f".format(source.lengthFeet)} ft, ${formatBytes(totalBytes)})"
+                        )
+                        TransportLockManager.withDeviceLock(profile.deviceLockKey) {
+                            sendStreamOverActiveTransport(
+                                profile = profile,
+                                totalBytes = totalBytes,
+                                jobLabel = stripLabel
+                            ) { writeChunk ->
+                                source.streamToRaster(
+                                    darkness = profile.darkness,
+                                    blockMode = profile.blockMode,
+                                    ditherMode = profile.ditherMode,
+                                    tearFeedUnits = profile.tearFeedUnits,
+                                    adjustments = adjustments,
+                                    cooldownEveryLines = cooldownLines,
+                                    cooldownSeconds = profile.cooldownSeconds,
+                                    onCooldownPause = { sec ->
+                                        appendLog("Thermal cooldown pause (${sec}s)...")
+                                        _uiState.update { st ->
+                                            st.copy(printStatus = st.printStatus.copy(message = "Cooling printhead (${sec}s)..."))
+                                        }
+                                        delay(sec * 1000L)
+                                    },
+                                    driver = driver,
+                                    autoCutMode = profile.autoCutMode,
+                                    bitOrderOverride = profile.bitOrderOverride
+                                ) { bytes, _ ->
+                                    writeChunk(bytes)
+                                }
+                            }
+                        }
+                    } finally {
+                        source?.close()
+                    }
+                }
+                _uiState.update {
+                    it.copy(printStatus = PrintStatus(isPrinting = false, progress = 1f, message = "$jobLabel complete"))
+                }
+            } catch (c: CancellationException) {
+                _uiState.update { it.copy(printStatus = PrintStatus(message = "Cancelled")) }
+                throw c
+            } catch (t: Throwable) {
+                appendLog("Print failed: ${t.message}")
+                _uiState.update { it.copy(printStatus = PrintStatus(message = "Failed: ${t.message}")) }
+            } finally {
+                PrintForegroundService.stop(getApplication())
+            }
+        }
+    }
+
+    private fun launchPagedPrintJob(
+        jobLabel: String,
+        mediaType: M832Protocol.MediaType,
+        darknessOverride: M832Protocol.Darkness? = null,
+        ditherMode: M832Protocol.DitherMode,
+        perPageFeedUnits: Int,
+        copies: Int,
+        adjustments: M832Protocol.ImageAdjustments = M832Protocol.ImageAdjustments(),
+        createSource: suspend () -> PagedSource
+    ) {
+        val settings = _uiState.value.settings
+        val profile = resolveEffectiveProfile(settings)
+        if (!ensureTransportReady(profile)) return
+        if (_uiState.value.printStatus.isPrinting) return
+
+        val driver = profile.driver
+        val darkness = darknessOverride ?: profile.darkness
+        printJob = viewModelScope.launch {
+            var source: PagedSource? = null
+            PrintForegroundService.startOrUpdate(getApplication(), "Printing $jobLabel (${profile.name})", 0f)
+            _uiState.update {
+                it.copy(printStatus = PrintStatus(isPrinting = true, message = "Preparing $jobLabel..."))
+            }
+            try {
+                source = withContext(Dispatchers.IO) { createSource() }
+                val totalPages = source.pageCount * copies.coerceAtLeast(1)
+                val totalBytes = driver.estimatePagedJobBytes(
+                    widthDots = source.outputWidthDots,
+                    pageHeightDots = source.pageHeightDots,
+                    pageCount = totalPages,
+                    darkness = darkness,
+                    mediaType = mediaType,
+                    perPageFeedUnits = perPageFeedUnits,
+                    autoCutMode = profile.autoCutMode
+                )
+                appendLog(
+                    "Starting $jobLabel on ${profile.name} (${profile.dpi} DPI): ${source.outputWidthDots}x${source.pageHeightDots}px, " +
+                        "$totalPages page(s), ${mediaType.displayName}, ${formatBytes(totalBytes)}"
+                )
+                TransportLockManager.withDeviceLock(profile.deviceLockKey) {
+                    sendStreamOverActiveTransport(profile, totalBytes, jobLabel) { writeChunk ->
+                        source.streamToRaster(
+                            mediaType = mediaType,
+                            darkness = darkness,
+                            ditherMode = ditherMode,
+                            perPageFeedUnits = perPageFeedUnits,
+                            copies = copies,
+                            adjustments = adjustments,
+                            driver = driver,
+                            autoCutMode = profile.autoCutMode,
+                            bitOrderOverride = profile.bitOrderOverride
+                        ) { bytes, _ ->
+                            writeChunk(bytes)
+                        }
+                    }
+                }
+                _uiState.update {
+                    it.copy(printStatus = PrintStatus(isPrinting = false, progress = 1f, message = "$jobLabel complete"))
+                }
+            } catch (c: CancellationException) {
+                _uiState.update { it.copy(printStatus = PrintStatus(message = "Cancelled")) }
+                throw c
+            } catch (t: Throwable) {
+                appendLog("Print failed: ${t.message}")
+                _uiState.update { it.copy(printStatus = PrintStatus(message = "Failed: ${t.message}")) }
+            } finally {
+                source?.close()
+                PrintForegroundService.stop(getApplication())
+            }
+        }
+    }
+
+    private suspend fun sendStreamOverActiveTransport(
+        profile: SavedPrinterProfile,
+        totalBytes: Long,
+        jobLabel: String,
+        drainOverride: Int? = null,
+        produce: suspend (writeChunk: suspend (ByteArray) -> Unit) -> Unit
+    ) {
+        val progressCb: (Long, Long, Float) -> Unit = { sent, total, kbps ->
+            val frac = (sent.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f)
+            PrintForegroundService.startOrUpdate(getApplication(), "Printing $jobLabel (${profile.name})", frac)
+            _uiState.update {
+                it.copy(
+                    printStatus = PrintStatus(
+                        isPrinting = true,
+                        progress = frac,
+                        bytesSent = sent,
+                        totalBytes = total,
+                        kbPerSec = kbps,
+                        message = "Printing $jobLabel (${(frac * 100).toInt()}%)"
+                    )
+                )
+            }
+        }
+
+        if (profile.transportMode == TransportMode.USB_OTG) {
+            val usbId = usbTransport.resolveDeviceId(profile.usbDeviceId, profile.usbVendorId, profile.usbProductId)
+                ?: throw IllegalStateException("No USB printer connected for ${profile.name}")
+            _uiState.update {
+                it.copy(printStatus = PrintStatus(isPrinting = true, totalBytes = totalBytes, message = "Connecting over USB-C OTG..."))
+            }
+            usbTransport.sendStream(
+                deviceId = usbId,
+                totalEstimatedBytes = totalBytes,
+                pacingDelayMs = profile.pacingDelayMs,
+                onProgress = progressCb,
+                onLog = ::appendLog,
+                produceStream = produce
+            )
+        } else {
+            val mac = profile.bluetoothMac ?: throw IllegalStateException("No Bluetooth printer linked for ${profile.name}")
+            _uiState.update {
+                it.copy(
+                    printStatus = PrintStatus(
+                        isPrinting = true,
+                        totalBytes = totalBytes,
+                        message = "Connecting to ${profile.name}..."
+                    )
+                )
+            }
+            transport.sendStream(
+                macAddress = mac,
+                transportMode = profile.transportMode,
+                totalEstimatedBytes = totalBytes,
+                pacingDelayMs = profile.pacingDelayMs,
+                drainSeconds = drainOverride ?: profile.disconnectTimeoutSec,
+                preferredBleCharHints = profile.bleCharHints,
+                onProgress = progressCb,
+                onLog = ::appendLog,
+                produceStream = produce
+            )
+        }
+    }
+
+    private fun ensureTransportReady(profile: SavedPrinterProfile): Boolean {
+        if (profile.transportMode == TransportMode.USB_OTG) {
+            val resolved = usbTransport.resolveDeviceId(profile.usbDeviceId, profile.usbVendorId, profile.usbProductId)
+            if (resolved == null) {
+                appendLog("Connect ${profile.name} via USB-C OTG and select it in the Printer tab.")
+                _uiState.update { it.copy(printStatus = PrintStatus(message = "No USB printer connected")) }
+                return false
+            }
+            return true
+        }
+        if (profile.bluetoothMac.isNullOrBlank()) {
+            appendLog("Link a Bluetooth device to \"${profile.name}\" in the Printer tab first.")
+            _uiState.update { it.copy(printStatus = PrintStatus(message = "No printer linked")) }
+            return false
+        }
+        if (!transport.hasConnectPermission()) {
+            appendLog("Bluetooth Connect permission is required.")
+            return false
+        }
+        if (!transport.isBluetoothEnabled()) {
+            appendLog("Bluetooth is turned off.")
+            return false
+        }
+        return true
+    }
+
+    private fun recordHistory(title: String, summary: String, kind: PrintJobKind, payloadJson: String) {
+        val entry = PrintHistoryEntry(
+            id = UUID.randomUUID().toString().take(8),
+            timestampMs = System.currentTimeMillis(),
+            title = title,
+            summary = summary,
+            kind = kind,
+            payloadJson = payloadJson
+        )
+        val updated = historyStore.record(entry)
+        _uiState.update { it.copy(history = updated) }
+    }
+
+    fun clearLogs() {
+        _uiState.update { it.copy(logs = emptyList()) }
+    }
+
+    private fun appendLog(msg: String) {
+        val stamp = timeFormat.format(Date())
+        _uiState.update { state ->
+            val updated = (state.logs + "[$stamp] $msg").takeLast(120)
+            state.copy(logs = updated)
+        }
+    }
+
+    companion object {
+        fun formatBytes(bytes: Long): String {
+            return when {
+                bytes >= 1_048_576L -> String.format(Locale.US, "%.2f MB", bytes / 1_048_576.0)
+                bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+                else -> "$bytes B"
+            }
+        }
+    }
+}

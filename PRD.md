@@ -8,7 +8,7 @@ Portable and desktop direct-thermal printers operate across diverse paper format
 
 Stock mobile/desktop drivers often cap custom paper length (e.g., ~118 inches in desktop GPDs), lock users into single-vendor apps, and lack continuous banner stitching, shipping-label auto-crop from `8.5" × 11"` carrier PDFs, 1-bit thermal preview controls, and Android system `PrintService` integration for multi-printer workflows.
 
-**Thermal Banner Printer** solves this with a vendor-neutral native Android (Kotlin + Jetpack Compose) companion app and concurrent system `PrintService` (`dev.thermalbanner.printer`) supporting **Bluetooth Classic SPP**, **BLE GATT**, and **USB-C OTG** across `1F 11 + GS v 0` (300 DPI), generic `ESC/POS` raster (`ESC @ + GS v 0 + GS V`), and `51 78` CRC-8 BLE pocket printers.
+**Thermal Banner Printer** solves this with a vendor-neutral native Android (Kotlin + Jetpack Compose) companion app and concurrent system `PrintService` (`com.creuzerm.thermalbanner`) supporting **Bluetooth Classic SPP**, **BLE GATT**, and **USB-C OTG** across `1F 11 + GS v 0` (300 DPI), generic `ESC/POS` raster (`ESC @ + GS v 0 + GS V`), and `51 78` CRC-8 BLE pocket printers.
 
 ---
 

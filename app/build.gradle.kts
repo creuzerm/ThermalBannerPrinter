@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.thermalbanner.printer"
+    namespace = "com.creuzerm.thermalbanner"
     compileSdk = 34
     buildToolsVersion = "34.0.0"
 
@@ -45,7 +45,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.thermalbanner.printer"
+        applicationId = "com.creuzerm.thermalbanner"
         minSdk = 26
         targetSdk = 34
         versionCode = propVersionCode

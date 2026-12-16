@@ -76,15 +76,15 @@ See [PRD.md](PRD.md) for the Product Requirements Document and reverse-engineere
 
 | Package | Responsibility |
 | :--- | :--- |
-| `app/src/main/java/dev/thermalbanner/printer/protocol/` | `ThermalProtocolDriver`, `ProtocolFamily`, `DriverRegistry`, `PhomemoM832Driver`, `EscPosRasterDriver`, `CatBleProtocolDriver`, and `StreamingMonochromeEncoder` (`MSB_FIRST` / `LSB_FIRST`) |
-| `app/src/main/java/dev/thermalbanner/printer/render/` | Streaming `BandSource` / `PagedSource` renderers (`BannerRenderer.kt`, `PagedMediaRenderer.kt`, `LabelMakerRenderer.kt`, `ThermalPreviewUtil.kt`) parameterized by `dpi` and `headWidthDots` |
-| `app/src/main/java/dev/thermalbanner/printer/bluetooth/` | `ThermalBluetoothTransport` (Classic SPP + BLE GATT streaming and status polling) and `TransportLockManager` |
-| `app/src/main/java/dev/thermalbanner/printer/usb/` | `ThermalUsbTransport` (USB Printer Class / known VID bulk OUT/IN transfers and VID/PID device resolution) |
-| `app/src/main/java/dev/thermalbanner/printer/printservice/` | `ThermalPrintService` (Android system `PrintService` publishing simultaneous printers and routing queued PDF jobs) |
-| `app/src/main/java/dev/thermalbanner/printer/service/` | `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
-| `app/src/main/java/dev/thermalbanner/printer/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`) and `PrintHistoryStore` |
-| `app/src/main/java/dev/thermalbanner/printer/ui/` | `MainViewModel` and Jetpack Compose UI (`ThermalBannerApp.kt`) |
-| `app/src/test/java/dev/thermalbanner/printer/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`) |
+| `app/src/main/java/com/creuzerm/thermalbanner/protocol/` | `ThermalProtocolDriver`, `ProtocolFamily`, `DriverRegistry`, `PhomemoM832Driver`, `EscPosRasterDriver`, `CatBleProtocolDriver`, and `StreamingMonochromeEncoder` (`MSB_FIRST` / `LSB_FIRST`) |
+| `app/src/main/java/com/creuzerm/thermalbanner/render/` | Streaming `BandSource` / `PagedSource` renderers (`BannerRenderer.kt`, `PagedMediaRenderer.kt`, `LabelMakerRenderer.kt`, `ThermalPreviewUtil.kt`) parameterized by `dpi` and `headWidthDots` |
+| `app/src/main/java/com/creuzerm/thermalbanner/bluetooth/` | `ThermalBluetoothTransport` (Classic SPP + BLE GATT streaming and status polling) and `TransportLockManager` |
+| `app/src/main/java/com/creuzerm/thermalbanner/usb/` | `ThermalUsbTransport` (USB Printer Class / known VID bulk OUT/IN transfers and VID/PID device resolution) |
+| `app/src/main/java/com/creuzerm/thermalbanner/printservice/` | `ThermalPrintService` (Android system `PrintService` publishing simultaneous printers and routing queued PDF jobs) |
+| `app/src/main/java/com/creuzerm/thermalbanner/service/` | `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
+| `app/src/main/java/com/creuzerm/thermalbanner/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`) and `PrintHistoryStore` |
+| `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel` and Jetpack Compose UI (`ThermalBannerApp.kt`) |
+| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`) |
 
 ---
 
@@ -138,8 +138,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 ## Adding a New Printer Protocol
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full TDD guide. In brief:
-1. Write unit tests first in `app/src/test/java/dev/thermalbanner/printer/`.
-2. Implement `ThermalProtocolDriver` in `app/src/main/java/dev/thermalbanner/printer/protocol/`.
+1. Write unit tests first in `app/src/test/java/com/creuzerm/thermalbanner/`.
+2. Implement `ThermalProtocolDriver` in `app/src/main/java/com/creuzerm/thermalbanner/protocol/`.
 3. Register the protocol in `ProtocolFamily` (`ThermalProtocol.kt`) and `DriverRegistry.kt`.
 4. Verify `./gradlew testDebugUnitTest` and `./gradlew assembleDebug` pass.
 
