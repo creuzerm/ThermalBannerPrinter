@@ -1,0 +1,105 @@
+name: Build & Publish Release APK (Obtainium)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v2.0.0)"
+        required: true
+        default: "v2.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Test, Build & Publish Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Run TDD unit test gate
+        run: ./gradlew testDebugUnitTest
+
+      - name: Resolve version metadata from tag
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          VERSION_NAME="${TAG#v}"
+          BASE_VER="${VERSION_NAME%%-*}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE_VER"
+          MAJOR=${MAJOR:-2}
+          MINOR=${MINOR:-0}
+          PATCH=${PATCH:-0}
+          VERSION_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH ))
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "Resolved ${TAG} -> versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}"
+
+      - name: Configure release signing keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+            echo "RELEASE_STORE_FILE=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
+            echo "RELEASE_STORE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
+            echo "Configured release signing keystore from GitHub Actions secrets."
+          else
+            {
+              echo "### Signing Notice"
+              echo "Release signing secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) are not set."
+              echo "Building release APK with Gradle debug-key fallback signing so the APK remains installable."
+              echo "Configure those 4 secrets for consistent signing across Obtainium self-updates."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build Release APK
+        run: ./gradlew assembleRelease -PversionName="${{ env.VERSION_NAME }}" -PversionCode="${{ env.VERSION_CODE }}"
+
+      - name: Prepare Obtainium release assets & SHA-256
+        shell: bash
+        run: |
+          mkdir -p dist
+          APK_OUT="dist/ThermalBannerPrinter-v${VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
+          (cd dist && sha256sum "ThermalBannerPrinter-v${VERSION_NAME}.apk" > "ThermalBannerPrinter-v${VERSION_NAME}.apk.sha256")
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Thermal Banner Printer ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
+          files: |
+            dist/ThermalBannerPrinter-v${{ env.VERSION_NAME }}.apk
+            dist/ThermalBannerPrinter-v${{ env.VERSION_NAME }}.apk.sha256

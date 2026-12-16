@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Thermal Banner Printer</string>
+    <string name="print_service_name">Thermal Banner Printer Driver</string>
+</resources>

@@ -1,0 +1,2086 @@
+package dev.thermalbanner.printer.ui
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.thermalbanner.printer.bluetooth.TransportMode
+import dev.thermalbanner.printer.data.CropPreset
+import dev.thermalbanner.printer.data.DriverSettings
+import dev.thermalbanner.printer.data.PrintHistoryEntry
+import dev.thermalbanner.printer.data.SavedPrinterProfile
+import dev.thermalbanner.printer.protocol.AutoCutMode
+import dev.thermalbanner.printer.protocol.BitOrder
+import dev.thermalbanner.printer.protocol.DriverRegistry
+import dev.thermalbanner.printer.protocol.M832Protocol
+import dev.thermalbanner.printer.protocol.ProtocolFamily
+import dev.thermalbanner.printer.render.BannerBorderStyle
+import dev.thermalbanner.printer.render.BannerFont
+import dev.thermalbanner.printer.render.BannerTextStyle
+import dev.thermalbanner.printer.render.LabelTemplate
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private val AppColorScheme = lightColorScheme(
+    primary = Color(0xFF143D59),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD6E6F2),
+    onPrimaryContainer = Color(0xFF0A2233),
+    secondary = Color(0xFFD9910D),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFEFC7),
+    onSecondaryContainer = Color(0xFF3A2500),
+    background = Color(0xFFF6F7F9),
+    surface = Color.White,
+    surfaceVariant = Color(0xFFEAEFF4)
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ThermalBannerApp(
+    viewModel: MainViewModel,
+    initialTab: Int = 0,
+    onRequestBtPermissions: () -> Unit,
+    onPickImage: () -> Unit,
+    onPickPdf: () -> Unit
+) {
+    val state by viewModel.uiState.collectAsState()
+    var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    var showPrinterMenu by remember { mutableStateOf(false) }
+    val activePrinter = state.settings.activePrinter
+
+    MaterialTheme(colorScheme = AppColorScheme) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        titleContentColor = Color.White
+                    ),
+                    title = {
+                        Box {
+                            Column(
+                                modifier = Modifier.clickable {
+                                    if (state.settings.savedPrinters.isNotEmpty()) {
+                                        showPrinterMenu = true
+                                    } else {
+                                        selectedTab = 3
+                                    }
+                                }
+                            ) {
+                                Text("Thermal Banner Printer", fontWeight = FontWeight.Bold)
+                                val printerLabel = if (activePrinter != null) {
+                                    val linkNote = if (activePrinter.hasEndpoint) "" else " (Unlinked)"
+                                    "${activePrinter.name}$linkNote • ${activePrinter.dpi} DPI • ${
+                                        String.format(Locale.US, "%.2f\"", state.settings.effectiveRollWidthInches)
+                                    }"
+                                } else {
+                                    "No printer selected • Tap to add"
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        printerLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFFBFD7EA),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (state.settings.savedPrinters.isNotEmpty()) {
+                                        Icon(
+                                            Icons.Rounded.ArrowDropDown,
+                                            contentDescription = "Switch Printer",
+                                            tint = Color(0xFFBFD7EA),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showPrinterMenu,
+                                onDismissRequest = { showPrinterMenu = false }
+                            ) {
+                                state.settings.savedPrinters.forEach { profile ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(profile.name, fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    "${profile.protocolFamily.displayName} • ${profile.dpi} DPI • ${profile.headWidthDots}px",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                        },
+                                        trailingIcon = {
+                                            if (profile.id == activePrinter?.id) {
+                                                Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                                            }
+                                        },
+                                        onClick = {
+                                            viewModel.selectActivePrinter(profile.id)
+                                            showPrinterMenu = false
+                                        }
+                                    )
+                                }
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Manage Printers…") },
+                                    onClick = {
+                                        showPrinterMenu = false
+                                        selectedTab = 3
+                                    }
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        val effectiveMode = activePrinter?.transportMode ?: state.settings.transportMode
+                        val hasEndpoint = activePrinter?.hasEndpoint == true ||
+                            state.settings.printerMac != null ||
+                            state.settings.selectedUsbDeviceId != null
+                        IconButton(onClick = { selectedTab = 3 }) {
+                            Icon(
+                                if (effectiveMode == TransportMode.USB_OTG) Icons.Rounded.Usb else Icons.Rounded.Bluetooth,
+                                contentDescription = "Printer",
+                                tint = if (hasEndpoint) Color(0xFFF4B41A) else Color.White
+                            )
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(Icons.Rounded.TextFields, null) },
+                        label = { Text("Banner") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Rounded.LocalOffer, null) },
+                        label = { Text("Docs") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(Icons.Rounded.QrCode2, null) },
+                        label = { Text("Maker") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        icon = { Icon(Icons.Rounded.Print, null) },
+                        label = { Text("Printer") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 4,
+                        onClick = { selectedTab = 4 },
+                        icon = { Icon(Icons.Rounded.Tune, null) },
+                        label = { Text("Driver") }
+                    )
+                }
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                val activeTransport = activePrinter?.transportMode ?: state.settings.transportMode
+                if (!state.hasBtPermissions && activeTransport != TransportMode.USB_OTG) {
+                    PermissionBanner(onRequestBtPermissions)
+                }
+
+                if (state.printStatus.isPrinting) {
+                    PrintProgressBar(
+                        status = state.printStatus,
+                        onCancel = { viewModel.cancelPrint() }
+                    )
+                } else if (state.printStatus.message != "Ready") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = state.printStatus.message,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                when (selectedTab) {
+                    0 -> TextBannerTab(
+                        state = state,
+                        onUpdateText = viewModel::updateTextConfig,
+                        onUpdateTextState = viewModel::updateTextState,
+                        onPrint = viewModel::printTextBanner,
+                        onGoToPrinter = { selectedTab = 3 }
+                    )
+                    1 -> MediaBannerTab(
+                        state = state,
+                        onPickImage = onPickImage,
+                        onPickPdf = onPickPdf,
+                        onSetPrintMode = viewModel::setPrintMode,
+                        onUpdateMedia = viewModel::updateMediaOptions,
+                        onUpdateActivePrinter = viewModel::updateActivePrinter,
+                        onPrint = viewModel::printMediaBanner,
+                        onGoToPrinter = { selectedTab = 3 }
+                    )
+                    2 -> LabelMakerTab(
+                        state = state,
+                        onUpdateLabelMaker = viewModel::updateLabelMaker,
+                        onPrint = viewModel::printLabelMaker,
+                        onGoToPrinter = { selectedTab = 3 }
+                    )
+                    3 -> PrinterTab(
+                        state = state,
+                        onRefresh = { viewModel.refreshPermissionsAndDevices() },
+                        onScan = { viewModel.startScan() },
+                        onSelectSavedPrinter = viewModel::selectActivePrinter,
+                        onAddPrinterTemplate = viewModel::addPrinterFromTemplate,
+                        onDeleteSavedPrinter = viewModel::deleteSavedPrinter,
+                        onUpdateActivePrinter = viewModel::updateActivePrinter,
+                        onApplyProtocolDefaults = viewModel::applyProtocolDefaultsToActivePrinter,
+                        onSelectDevice = viewModel::addOrSelectBluetoothDevice,
+                        onSelectUsb = viewModel::addOrSelectUsbDevice,
+                        onQueryStatus = viewModel::queryPrinterStatus,
+                        onCalibrationPrint = viewModel::printCalibrationStrip,
+                        onLabelCalibrationPrint = viewModel::printLabelCalibration,
+                        onFanFoldCalibrationPrint = viewModel::printFanFoldCalibration,
+                        onFeedPaper = { viewModel.feedPaper(6) },
+                        onReprint = viewModel::reprintHistoryEntry,
+                        onClearHistory = viewModel::clearHistory,
+                        onClearLogs = viewModel::clearLogs
+                    )
+                    4 -> DriverSettingsTab(
+                        state = state,
+                        onUpdateSettings = viewModel::updateSettings,
+                        onUpdateActivePrinter = viewModel::updateActivePrinter,
+                        onAddCustomPreset = viewModel::addCustomPreset,
+                        onDeleteCustomPreset = viewModel::deleteCustomPreset
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionBanner(onRequest: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE4E6)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "Bluetooth & Notification permissions are needed for wireless printing.",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF7F1D1D)
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = onRequest) { Text("Grant") }
+        }
+    }
+}
+
+@Composable
+private fun PrintProgressBar(status: PrintStatus, onCancel: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    status.message,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Cancel Print")
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${MainViewModel.formatBytes(status.bytesSent)} / ${MainViewModel.formatBytes(status.totalBytes)} • " +
+                    String.format(Locale.US, "%.1f KB/s", status.kbPerSec),
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TextBannerTab(
+    state: MainUiState,
+    onUpdateText: ((dev.thermalbanner.printer.render.TextBannerConfig) -> dev.thermalbanner.printer.render.TextBannerConfig) -> Unit,
+    onUpdateTextState: ((TextPreviewState) -> TextPreviewState) -> Unit,
+    onPrint: () -> Unit,
+    onGoToPrinter: () -> Unit
+) {
+    val textState = state.textState
+    val cfg = textState.config
+    val active = state.settings.activePrinter
+    val hasTransport = active?.hasEndpoint == true || state.settings.printerMac != null || state.settings.selectedUsbDeviceId != null
+    val rollWInches = state.settings.effectiveRollWidthInches
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedTextField(
+            value = cfg.text,
+            onValueChange = { value -> onUpdateText { it.copy(text = value) } },
+            label = { Text("Banner Message (supports multiple lines)") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2,
+            maxLines = 4
+        )
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (textState.showThermalPreview) "1-Bit Thermal Preview" else "Live Banner Preview",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        String.format(
+                            Locale.US,
+                            "%.1f\" × %.1f ft (%s)",
+                            textState.widthInches,
+                            textState.lengthFeet,
+                            MainViewModel.formatBytes(textState.estimatedBytes)
+                        ),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 180.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFDDE3EA))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    val bmp = textState.previewBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Banner Preview",
+                            contentScale = ContentScale.FillHeight,
+                            modifier = Modifier
+                                .height(140.dp)
+                                .border(1.dp, Color.Gray)
+                        )
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+        }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = textState.showThermalPreview,
+                onClick = { onUpdateTextState { it.copy(showThermalPreview = !it.showThermalPreview) } },
+                label = { Text("1-Bit Preview") }
+            )
+            FilterChip(
+                selected = textState.adjustments.mirrorHorizontal,
+                onClick = {
+                    onUpdateTextState {
+                        it.copy(adjustments = it.adjustments.copy(mirrorHorizontal = !it.adjustments.mirrorHorizontal))
+                    }
+                },
+                label = { Text("Mirror (Window)") }
+            )
+            FilterChip(
+                selected = textState.adjustments.invert,
+                onClick = {
+                    onUpdateTextState {
+                        it.copy(adjustments = it.adjustments.copy(invert = !it.adjustments.invert))
+                    }
+                },
+                label = { Text("Invert B/W") }
+            )
+        }
+
+        Text("Mega-Banner Height (Tape Strips Edge-to-Edge)", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
+                2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
+                3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
+            ).forEach { (tiles, label) ->
+                FilterChip(
+                    selected = cfg.verticalTiles == tiles,
+                    onClick = { onUpdateText { it.copy(verticalTiles = tiles, tileIndex = 0) } },
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        if (cfg.verticalTiles > 1) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = textState.printAllTiles,
+                    onClick = { onUpdateTextState { it.copy(printAllTiles = true) } },
+                    label = { Text("Print All ${cfg.verticalTiles} Strips") }
+                )
+                for (t in 0 until cfg.verticalTiles) {
+                    FilterChip(
+                        selected = !textState.printAllTiles && cfg.tileIndex == t,
+                        onClick = {
+                            onUpdateTextState { it.copy(printAllTiles = false) }
+                            onUpdateText { it.copy(tileIndex = t) }
+                        },
+                        label = { Text("Strip ${t + 1}") }
+                    )
+                }
+            }
+        }
+
+        Text("Letter Fill (Outline saves thermal heat on long banners)", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BannerTextStyle.entries.forEach { style ->
+                FilterChip(
+                    selected = cfg.textStyle == style,
+                    onClick = { onUpdateText { it.copy(textStyle = style) } },
+                    label = { Text(style.displayName) }
+                )
+            }
+        }
+
+        Text("Font", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BannerFont.entries.forEach { font ->
+                FilterChip(
+                    selected = cfg.font == font,
+                    onClick = { onUpdateText { it.copy(font = font) } },
+                    label = { Text(font.displayName) }
+                )
+            }
+        }
+
+        Text("Border", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BannerBorderStyle.entries.forEach { border ->
+                FilterChip(
+                    selected = cfg.borderStyle == border,
+                    onClick = { onUpdateText { it.copy(borderStyle = border) } },
+                    label = { Text(border.displayName) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Auto Banner Length", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (cfg.autoLength) "Fits natural aspect ratio"
+                    else String.format(Locale.US, "Fixed length: %.1f ft (max 32 ft)", cfg.fixedLengthFeet),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = cfg.autoLength,
+                onCheckedChange = { checked -> onUpdateText { it.copy(autoLength = checked) } }
+            )
+        }
+
+        if (!cfg.autoLength) {
+            Slider(
+                value = cfg.fixedLengthFeet,
+                onValueChange = { ft -> onUpdateText { it.copy(fixedLengthFeet = (ft * 2f).roundToInt() / 2f) } },
+                valueRange = 1f..32f
+            )
+        }
+
+        if (!hasTransport) {
+            OutlinedButton(onClick = onGoToPrinter, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Bluetooth, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Select a Printer First")
+            }
+        } else {
+            Button(
+                onClick = onPrint,
+                enabled = !state.printStatus.isPrinting && cfg.text.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Icon(Icons.Rounded.Print, null)
+                Spacer(Modifier.width(8.dp))
+                val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) " (${cfg.verticalTiles} strips)" else ""
+                Text("Print Banner (${String.format(Locale.US, "%.1f ft", textState.lengthFeet)})$suffix")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MediaBannerTab(
+    state: MainUiState,
+    onPickImage: () -> Unit,
+    onPickPdf: () -> Unit,
+    onSetPrintMode: (M832Protocol.MediaCategory) -> Unit,
+    onUpdateMedia: ((MediaSelectionState) -> MediaSelectionState) -> Unit,
+    onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
+    onPrint: () -> Unit,
+    onGoToPrinter: () -> Unit
+) {
+    val media = state.mediaState
+    val settings = state.settings
+    val caps = settings.effectiveCapabilities
+    val active = settings.activePrinter
+    val hasTransport = active?.hasEndpoint == true || settings.printerMac != null || settings.selectedUsbDeviceId != null
+    val rollWInches = settings.effectiveRollWidthInches
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Paper / Media Mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            M832Protocol.MediaCategory.entries.forEach { cat ->
+                FilterChip(
+                    selected = media.printMode == cat,
+                    onClick = { onSetPrintMode(cat) },
+                    label = { Text(cat.displayName) }
+                )
+            }
+        }
+
+        if (media.printMode == M832Protocol.MediaCategory.FANFOLD) {
+            Text("Fan-Fold Sheet Size", style = MaterialTheme.typography.labelLarge)
+            val fanFoldProfiles = caps.paperProfiles.filter { it.category == M832Protocol.MediaCategory.FANFOLD }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                fanFoldProfiles.forEach { prof ->
+                    val isSelected = media.selectedCustomPresetId == null &&
+                        (media.selectedProfileId == prof.id || (media.selectedProfileId == null && media.selectedProfile.name == prof.id))
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
+                            onUpdateMedia {
+                                it.copy(
+                                    selectedProfileId = prof.id,
+                                    selectedProfile = legacy ?: it.selectedProfile,
+                                    selectedCustomPresetId = null
+                                )
+                            }
+                        },
+                        label = { Text(prof.displayName) }
+                    )
+                }
+                settings.customPresets.filter { it.category == M832Protocol.MediaCategory.FANFOLD }.forEach { preset ->
+                    FilterChip(
+                        selected = media.selectedCustomPresetId == preset.id,
+                        onClick = { onUpdateMedia { it.copy(selectedCustomPresetId = preset.id) } },
+                        label = { Text(preset.name) }
+                    )
+                }
+            }
+            if (caps.supportsBlackMark) {
+                Text("Fan-Fold Sensor Mode", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(M832Protocol.MediaType.BLACK_MARK, M832Protocol.MediaType.CUT_SHEET).forEach { mt ->
+                        FilterChip(
+                            selected = settings.effectiveFanFoldMediaType == mt,
+                            onClick = { onUpdateActivePrinter { it.copy(fanFoldMediaType = mt) } },
+                            label = { Text(mt.displayName) }
+                        )
+                    }
+                }
+            }
+        } else if (media.printMode == M832Protocol.MediaCategory.LABEL) {
+            Text("Label / Strip Size", style = MaterialTheme.typography.labelLarge)
+            val labelProfiles = caps.paperProfiles.filter { it.category == M832Protocol.MediaCategory.LABEL }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                labelProfiles.forEach { prof ->
+                    val isSelected = media.selectedCustomPresetId == null &&
+                        (media.selectedProfileId == prof.id || (media.selectedProfileId == null && media.selectedProfile.name == prof.id))
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
+                            onUpdateMedia {
+                                it.copy(
+                                    selectedProfileId = prof.id,
+                                    selectedProfile = legacy ?: it.selectedProfile,
+                                    selectedCustomPresetId = null
+                                )
+                            }
+                        },
+                        label = { Text(prof.displayName) }
+                    )
+                }
+                settings.customPresets.filter { it.category == M832Protocol.MediaCategory.LABEL }.forEach { preset ->
+                    FilterChip(
+                        selected = media.selectedCustomPresetId == preset.id,
+                        onClick = { onUpdateMedia { it.copy(selectedCustomPresetId = preset.id) } },
+                        label = { Text(preset.name) }
+                    )
+                }
+            }
+            if (caps.supportsGapSensor || caps.supportsBlackMark) {
+                Text("Label Sensor Mode", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        M832Protocol.MediaType.GAP_LABEL,
+                        M832Protocol.MediaType.BLACK_MARK,
+                        M832Protocol.MediaType.CONTINUOUS
+                    ).forEach { mt ->
+                        FilterChip(
+                            selected = settings.effectiveLabelMediaType == mt,
+                            onClick = { onUpdateActivePrinter { it.copy(labelMediaType = mt) } },
+                            label = { Text(mt.displayName) }
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onPickImage, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.Image, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Pick Image")
+            }
+            OutlinedButton(onClick = onPickPdf, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.Description, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Pick PDF")
+            }
+        }
+
+        if (media.error != null) {
+            Text(media.error, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (media.uri == null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        when (media.printMode) {
+                            M832Protocol.MediaCategory.LABEL -> "4×6 Shipping & Custom Labels"
+                            M832Protocol.MediaCategory.FANFOLD -> "8.5\"×11\" & A4 Fan-Fold Sheets"
+                            M832Protocol.MediaCategory.BANNER -> "Continuous Banners (Image or PDF)"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        when (media.printMode) {
+                            M832Protocol.MediaCategory.LABEL ->
+                                "• Supports Auto Smart Crop, Top ½ / Bottom ½ (for combo packing-slip PDFs), and Manual Crop.\n" +
+                                    "• Automatically rotates landscape 6×4 shipping labels to fill 4×6.\n" +
+                                    "• Crisp Barcode Mode locks pure 1-bit threshold."
+                            M832Protocol.MediaCategory.FANFOLD ->
+                                "• Prints each selected PDF page onto its own fan-fold sheet with Black-Mark (0x26) or Plain Pad.\n" +
+                                    "• Supports Page Range (e.g. 1-3) and Reverse Order so Page 1 lands on top."
+                            M832Protocol.MediaCategory.BANNER ->
+                                "• Wide landscape images auto-rotate 90° and optionally tile into 2× or 3× mega-banners.\n" +
+                                    "• Multi-page PDFs stitch seamlessly with excess page margins trimmed."
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        } else {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(media.displayName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val dimLine = if (media.printMode == M832Protocol.MediaCategory.BANNER) {
+                        String.format(
+                            Locale.US,
+                            "%.1f\" × %.2f ft • %d page(s) • %s",
+                            media.widthInches,
+                            media.lengthFeet,
+                            media.pageCount.coerceAtLeast(1),
+                            MainViewModel.formatBytes(media.estimatedBytes)
+                        )
+                    } else {
+                        String.format(
+                            Locale.US,
+                            "%.2f\" × %.2f\" • %d page(s) × %d copy • %s",
+                            media.widthInches,
+                            media.pageHeightInches,
+                            media.pageCount.coerceAtLeast(1),
+                            media.copies,
+                            MainViewModel.formatBytes(media.estimatedBytes)
+                        )
+                    }
+                    Text(dimLine, style = MaterialTheme.typography.labelMedium)
+
+                    if (media.printMode != M832Protocol.MediaCategory.BANNER && media.pageCount > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    onUpdateMedia { it.copy(previewPageIndex = (it.previewPageIndex - 1).coerceAtLeast(0)) }
+                                },
+                                enabled = media.previewPageIndex > 0
+                            ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous Page") }
+                            Text("Page ${media.previewPageIndex + 1} of ${media.pageCount}")
+                            IconButton(
+                                onClick = {
+                                    onUpdateMedia {
+                                        it.copy(previewPageIndex = (it.previewPageIndex + 1).coerceAtMost(media.pageCount - 1))
+                                    }
+                                },
+                                enabled = media.previewPageIndex < media.pageCount - 1
+                            ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next Page") }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 260.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFDDE3EA))
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = media.previewBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Media Preview",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 240.dp)
+                                    .border(1.dp, Color.Gray)
+                            )
+                        } else {
+                            CircularProgressIndicator()
+                        }
+                    }
+                }
+            }
+
+            // Live 1-bit Thermal Preview & Image Adjustments
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = media.showThermalPreview,
+                    onClick = { onUpdateMedia { it.copy(showThermalPreview = !it.showThermalPreview) } },
+                    label = { Text("1-Bit Preview") }
+                )
+                FilterChip(
+                    selected = media.adjustments.mirrorHorizontal,
+                    onClick = {
+                        onUpdateMedia {
+                            it.copy(adjustments = it.adjustments.copy(mirrorHorizontal = !it.adjustments.mirrorHorizontal))
+                        }
+                    },
+                    label = { Text("Mirror") }
+                )
+                FilterChip(
+                    selected = media.adjustments.invert,
+                    onClick = {
+                        onUpdateMedia {
+                            it.copy(adjustments = it.adjustments.copy(invert = !it.adjustments.invert))
+                        }
+                    },
+                    label = { Text("Invert B/W") }
+                )
+            }
+
+            if (media.printMode == M832Protocol.MediaCategory.LABEL) {
+                Text("Carrier PDF / Label Crop Preset", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CropPreset.entries.forEach { cp ->
+                        FilterChip(
+                            selected = media.cropPreset == cp,
+                            onClick = { onUpdateMedia { it.copy(cropPreset = cp) } },
+                            label = { Text(cp.displayName) }
+                        )
+                    }
+                }
+                if (media.cropPreset == CropPreset.MANUAL) {
+                    val mc = media.manualCrop
+                    Column {
+                        Text("Manual Crop Box (Left ${(mc.left * 100).toInt()}%, Top ${(mc.top * 100).toInt()}%, Right ${(mc.right * 100).toInt()}%, Bottom ${(mc.bottom * 100).toInt()}%)", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = mc.left, onValueChange = { v -> onUpdateMedia { it.copy(manualCrop = mc.copy(left = v)) } }, valueRange = 0f..0.85f)
+                        Slider(value = mc.top, onValueChange = { v -> onUpdateMedia { it.copy(manualCrop = mc.copy(top = v)) } }, valueRange = 0f..0.85f)
+                        Slider(value = mc.right, onValueChange = { v -> onUpdateMedia { it.copy(manualCrop = mc.copy(right = v)) } }, valueRange = 0.15f..1f)
+                        Slider(value = mc.bottom, onValueChange = { v -> onUpdateMedia { it.copy(manualCrop = mc.copy(bottom = v)) } }, valueRange = 0.15f..1f)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Crisp Barcode Mode", style = MaterialTheme.typography.titleSmall)
+                        Text("Uses hard 1-bit threshold so barcodes never blur", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = media.crispBarcodeThreshold,
+                        onCheckedChange = { v -> onUpdateMedia { it.copy(crispBarcodeThreshold = v) } }
+                    )
+                }
+            }
+
+            if (media.printMode != M832Protocol.MediaCategory.BANNER) {
+                if (media.isPdf) {
+                    OutlinedTextField(
+                        value = media.pageRangeExpr,
+                        onValueChange = { expr -> onUpdateMedia { it.copy(pageRangeExpr = expr, previewPageIndex = 0) } },
+                        label = { Text("Page Range (blank = all, e.g. 1-2, 4)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Reverse Page Order", style = MaterialTheme.typography.titleSmall)
+                            Text("Prints last page first so Page 1 lands on top", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(
+                            checked = media.reverseOrder,
+                            onCheckedChange = { v -> onUpdateMedia { it.copy(reverseOrder = v, previewPageIndex = 0) } }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Copies", style = MaterialTheme.typography.titleSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { onUpdateMedia { it.copy(copies = (it.copies - 1).coerceAtLeast(1)) } },
+                            enabled = media.copies > 1
+                        ) { Icon(Icons.Rounded.Remove, "Fewer Copies") }
+                        Text("${media.copies}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                        IconButton(
+                            onClick = { onUpdateMedia { it.copy(copies = (it.copies + 1).coerceAtMost(50)) } }
+                        ) { Icon(Icons.Rounded.Add, "More Copies") }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-Rotate Wide Landscape", style = MaterialTheme.typography.titleSmall)
+                        Text("Rotates wide banners 90° along the roll", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = media.autoRotateLandscape,
+                        onCheckedChange = { v -> onUpdateMedia { it.copy(autoRotateLandscape = v) } }
+                    )
+                }
+
+                if (!media.isPdf) {
+                    Text("Mega-Banner Height (Tape Strips Edge-to-Edge)", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
+                            2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
+                            3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
+                        ).forEach { (tiles, label) ->
+                            FilterChip(
+                                selected = media.verticalTiles == tiles,
+                                onClick = { onUpdateMedia { it.copy(verticalTiles = tiles, tileIndex = 0) } },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    if (media.verticalTiles > 1) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = media.printAllTiles,
+                                onClick = { onUpdateMedia { it.copy(printAllTiles = true) } },
+                                label = { Text("Print All ${media.verticalTiles} Strips") }
+                            )
+                            for (t in 0 until media.verticalTiles) {
+                                FilterChip(
+                                    selected = !media.printAllTiles && media.tileIndex == t,
+                                    onClick = { onUpdateMedia { it.copy(printAllTiles = false, tileIndex = t) } },
+                                    label = { Text("Strip ${t + 1}") }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (media.isPdf) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Seamless Multi-Page Stitch", style = MaterialTheme.typography.titleSmall)
+                            Text("Trims blank margins between PDF pages", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(
+                            checked = media.seamlessPdfStitch,
+                            onCheckedChange = { v -> onUpdateMedia { it.copy(seamlessPdfStitch = v) } }
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Proportional Aspect Length", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (media.autoLength) "Scales naturally to roll width"
+                                else String.format(Locale.US, "Stretch/fit to %.1f ft", media.fixedLengthFeet),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = media.autoLength,
+                            onCheckedChange = { v -> onUpdateMedia { it.copy(autoLength = v) } }
+                        )
+                    }
+                    if (!media.autoLength) {
+                        Slider(
+                            value = media.fixedLengthFeet,
+                            onValueChange = { ft -> onUpdateMedia { it.copy(fixedLengthFeet = (ft * 2f).roundToInt() / 2f) } },
+                            valueRange = 0.5f..32f
+                        )
+                    }
+                }
+            }
+
+            // Pre-dither tone sliders
+            Column {
+                Text(
+                    "Brightness: ${media.adjustments.brightness} • Contrast: ${String.format(Locale.US, "%.1f×", media.adjustments.contrast)} • Threshold: ${media.adjustments.threshold}",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Slider(
+                    value = media.adjustments.brightness.toFloat(),
+                    onValueChange = { v ->
+                        onUpdateMedia { it.copy(adjustments = it.adjustments.copy(brightness = v.roundToInt())) }
+                    },
+                    valueRange = -80f..80f
+                )
+                Slider(
+                    value = media.adjustments.contrast,
+                    onValueChange = { v ->
+                        onUpdateMedia { it.copy(adjustments = it.adjustments.copy(contrast = (v * 10f).roundToInt() / 10f)) }
+                    },
+                    valueRange = 0.5f..2.2f
+                )
+                Slider(
+                    value = media.adjustments.threshold.toFloat(),
+                    onValueChange = { v ->
+                        onUpdateMedia { it.copy(adjustments = it.adjustments.copy(threshold = v.roundToInt())) }
+                    },
+                    valueRange = 40f..220f
+                )
+            }
+
+            if (!hasTransport) {
+                OutlinedButton(onClick = onGoToPrinter, modifier = Modifier.fillMaxWidth()) {
+                    Text("Select a Printer First")
+                }
+            } else {
+                val printBtnLabel = when (media.printMode) {
+                    M832Protocol.MediaCategory.BANNER ->
+                        "Print Banner (${String.format(Locale.US, "%.2f ft", media.lengthFeet)})"
+                    M832Protocol.MediaCategory.FANFOLD ->
+                        "Print ${media.pageCount.coerceAtLeast(1) * media.copies} Fan-Fold Sheet(s)"
+                    M832Protocol.MediaCategory.LABEL ->
+                        "Print ${media.pageCount.coerceAtLeast(1) * media.copies} Label(s)"
+                }
+                Button(
+                    onClick = onPrint,
+                    enabled = !state.printStatus.isPrinting,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    Icon(Icons.Rounded.Print, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(printBtnLabel)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LabelMakerTab(
+    state: MainUiState,
+    onUpdateLabelMaker: ((LabelMakerState) -> LabelMakerState) -> Unit,
+    onPrint: () -> Unit,
+    onGoToPrinter: () -> Unit
+) {
+    val lm = state.labelMakerState
+    val cfg = lm.config
+    val settings = state.settings
+    val caps = settings.effectiveCapabilities
+    val active = settings.activePrinter
+    val hasTransport = active?.hasEndpoint == true || settings.printerMac != null || settings.selectedUsbDeviceId != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Label Template", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LabelTemplate.entries.forEach { tpl ->
+                FilterChip(
+                    selected = cfg.template == tpl,
+                    onClick = { onUpdateLabelMaker { it.copy(config = it.config.copy(template = tpl)) } },
+                    label = { Text(tpl.displayName) }
+                )
+            }
+        }
+
+        Text("Target Label Size", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            caps.paperProfiles
+                .filter { it.category == M832Protocol.MediaCategory.LABEL }
+                .forEach { prof ->
+                    val isSelected = lm.selectedCustomPresetId == null &&
+                        (lm.selectedProfileId == prof.id || (lm.selectedProfileId == null && lm.selectedProfile.name == prof.id))
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
+                            onUpdateLabelMaker {
+                                it.copy(
+                                    selectedProfileId = prof.id,
+                                    selectedProfile = legacy ?: it.selectedProfile,
+                                    selectedCustomPresetId = null
+                                )
+                            }
+                        },
+                        label = { Text(prof.displayName) }
+                    )
+                }
+            settings.customPresets.filter { it.category == M832Protocol.MediaCategory.LABEL }.forEach { preset ->
+                FilterChip(
+                    selected = lm.selectedCustomPresetId == preset.id,
+                    onClick = { onUpdateLabelMaker { it.copy(selectedCustomPresetId = preset.id) } },
+                    label = { Text(preset.name) }
+                )
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Label Preview (${settings.effectiveDpi} DPI)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(MainViewModel.formatBytes(lm.estimatedBytes), style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 240.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFDDE3EA))
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = lm.previewBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Label Preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .heightIn(max = 220.dp)
+                                .border(1.dp, Color.Gray)
+                        )
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+        }
+
+        when (cfg.template) {
+            LabelTemplate.QR_TEXT, LabelTemplate.BARCODE_128, LabelTemplate.STORAGE_BIN -> {
+                OutlinedTextField(
+                    value = cfg.title,
+                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(title = v)) } },
+                    label = { Text("Headline / Label Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = cfg.subtitle,
+                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(subtitle = v)) } },
+                    label = { Text("Subtitle (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = cfg.payload,
+                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(payload = v)) } },
+                    label = { Text(if (cfg.template == LabelTemplate.BARCODE_128) "Barcode Value" else "QR Data / URL (optional for Bin)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            LabelTemplate.WIFI_QR -> {
+                OutlinedTextField(
+                    value = cfg.wifiSsid,
+                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(wifiSsid = v)) } },
+                    label = { Text("Wi-Fi Network Name (SSID)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = cfg.wifiPassword,
+                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(wifiPassword = v)) } },
+                    label = { Text("Wi-Fi Password") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("WPA", "WEP", "NONE").forEach { sec ->
+                        FilterChip(
+                            selected = cfg.wifiSecurity == sec,
+                            onClick = { onUpdateLabelMaker { it.copy(config = it.config.copy(wifiSecurity = sec)) } },
+                            label = { Text(if (sec == "NONE") "Open" else sec) }
+                        )
+                    }
+                }
+            }
+            LabelTemplate.ADDRESS -> {
+                OutlinedTextField(
+                    value = cfg.addressFrom,
+                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(addressFrom = v)) } },
+                    label = { Text("From (Return Address)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = cfg.addressTo,
+                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(addressTo = v)) } },
+                    label = { Text("To (Recipient Address)") },
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Border Frame", style = MaterialTheme.typography.titleSmall)
+            Switch(
+                checked = cfg.includeBorder,
+                onCheckedChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(includeBorder = v)) } }
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Copies", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { onUpdateLabelMaker { it.copy(copies = (it.copies - 1).coerceAtLeast(1)) } },
+                    enabled = lm.copies > 1
+                ) { Icon(Icons.Rounded.Remove, "Fewer") }
+                Text("${lm.copies}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                IconButton(
+                    onClick = { onUpdateLabelMaker { it.copy(copies = (it.copies + 1).coerceAtMost(50)) } }
+                ) { Icon(Icons.Rounded.Add, "More") }
+            }
+        }
+
+        if (!hasTransport) {
+            OutlinedButton(onClick = onGoToPrinter, modifier = Modifier.fillMaxWidth()) {
+                Text("Select a Printer First")
+            }
+        } else {
+            Button(
+                onClick = onPrint,
+                enabled = !state.printStatus.isPrinting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Icon(Icons.Rounded.Print, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Print ${lm.copies} Label(s)")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PrinterTab(
+    state: MainUiState,
+    onRefresh: () -> Unit,
+    onScan: () -> Unit,
+    onSelectSavedPrinter: (String) -> Unit,
+    onAddPrinterTemplate: (DriverRegistry.PrinterTemplate) -> Unit,
+    onDeleteSavedPrinter: (String) -> Unit,
+    onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
+    onApplyProtocolDefaults: (ProtocolFamily) -> Unit,
+    onSelectDevice: (dev.thermalbanner.printer.bluetooth.BtDeviceItem) -> Unit,
+    onSelectUsb: (dev.thermalbanner.printer.usb.UsbPrinterDevice) -> Unit,
+    onQueryStatus: () -> Unit,
+    onCalibrationPrint: () -> Unit,
+    onLabelCalibrationPrint: () -> Unit,
+    onFanFoldCalibrationPrint: () -> Unit,
+    onFeedPaper: () -> Unit,
+    onReprint: (PrintHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
+    onClearLogs: () -> Unit
+) {
+    val settings = state.settings
+    val activePrinter = settings.activePrinter
+    val hasTransport = activePrinter?.hasEndpoint == true ||
+        settings.printerMac != null ||
+        settings.selectedUsbDeviceId != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Saved Printers", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        if (settings.savedPrinters.isEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "No printers saved yet. Add a template below or tap a paired Bluetooth / USB printer to add it automatically.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        } else {
+            settings.savedPrinters.forEach { profile ->
+                val isSelected = profile.id == activePrinter?.id
+                val endpointLabel = when {
+                    profile.transportMode == TransportMode.USB_OTG && profile.usbDeviceName != null ->
+                        "USB: ${profile.usbDeviceName}"
+                    !profile.bluetoothMac.isNullOrBlank() ->
+                        "BT: ${profile.bluetoothMac}"
+                    else -> "Not linked — tap a BT or USB device below"
+                }
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.White
+                    ),
+                    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectSavedPrinter(profile.id) }
+                ) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(profile.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                                if (isSelected) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            Text(
+                                "${profile.protocolFamily.displayName} • ${profile.dpi} DPI • ${profile.headWidthDots}px • " +
+                                    "Cut: ${profile.autoCutMode.displayName} • Drain: ${profile.disconnectTimeoutSec}s",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(endpointLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
+                        }
+                        IconButton(onClick = { onDeleteSavedPrinter(profile.id) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Remove Printer")
+                        }
+                    }
+                }
+            }
+        }
+
+        Text("Quick-Add Printer Profile", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            DriverRegistry.templates.forEach { tpl ->
+                OutlinedButton(onClick = { onAddPrinterTemplate(tpl) }) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(tpl.displayName, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+
+        if (activePrinter != null) {
+            var dpiInput by remember(activePrinter.id, activePrinter.dpi) { mutableStateOf(activePrinter.dpi.toString()) }
+            var widthInput by remember(activePrinter.id, activePrinter.headWidthDots) { mutableStateOf(activePrinter.headWidthDots.toString()) }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Active Printer Hardware Profile", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+
+                    OutlinedTextField(
+                        value = activePrinter.name,
+                        onValueChange = { v -> onUpdateActivePrinter { it.copy(name = v) } },
+                        label = { Text("Printer Nickname") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Protocol Family", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProtocolFamily.entries.forEach { fam ->
+                            FilterChip(
+                                selected = activePrinter.protocolFamily == fam,
+                                onClick = { onApplyProtocolDefaults(fam) },
+                                label = { Text(fam.displayName) }
+                            )
+                        }
+                    }
+
+                    Text("Transport Mode", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TransportMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = activePrinter.transportMode == mode,
+                                onClick = { onUpdateActivePrinter { it.copy(transportMode = mode) } },
+                                label = { Text(mode.displayName) }
+                            )
+                        }
+                    }
+
+                    Text("Resolution (DPI)", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        listOf(203, 300).forEach { presetDpi ->
+                            FilterChip(
+                                selected = activePrinter.dpi == presetDpi,
+                                onClick = { onUpdateActivePrinter { it.copy(dpi = presetDpi) } },
+                                label = { Text("$presetDpi DPI") }
+                            )
+                        }
+                        OutlinedTextField(
+                            value = dpiInput,
+                            onValueChange = { raw ->
+                                val digits = raw.filter { it.isDigit() }.take(3)
+                                dpiInput = digits
+                                digits.toIntOrNull()?.takeIf { it in 72..600 }?.let { validDpi ->
+                                    onUpdateActivePrinter { it.copy(dpi = validDpi) }
+                                }
+                            },
+                            label = { Text("Custom") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Text("Printhead Width (dots)", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            384 to "384 (57mm)",
+                            576 to "576 (80mm)",
+                            1200 to "1200 (4\")",
+                            2352 to "2352 (8.5\")"
+                        ).forEach { (dots, label) ->
+                            FilterChip(
+                                selected = activePrinter.headWidthDots == dots,
+                                onClick = {
+                                    onUpdateActivePrinter { it.copy(headWidthDots = dots, activeRollWidthDots = dots) }
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = widthInput,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(4)
+                            widthInput = digits
+                            digits.toIntOrNull()?.takeIf { it in 64..4096 }?.let { validW ->
+                                onUpdateActivePrinter { it.copy(headWidthDots = validW, activeRollWidthDots = validW) }
+                            }
+                        },
+                        label = { Text("Custom Head Width (dots, e.g. 384, 576, 2352)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Auto-Cut Mode", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AutoCutMode.entries.forEach { cut ->
+                            FilterChip(
+                                selected = activePrinter.autoCutMode == cut,
+                                onClick = { onUpdateActivePrinter { it.copy(autoCutMode = cut) } },
+                                label = { Text(cut.displayName) }
+                            )
+                        }
+                    }
+
+                    Column {
+                        Text(
+                            "Send Printer Disconnect / Drain Timeout: ${activePrinter.disconnectTimeoutSec} s",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Slider(
+                            value = activePrinter.disconnectTimeoutSec.toFloat(),
+                            onValueChange = { v ->
+                                onUpdateActivePrinter { it.copy(disconnectTimeoutSec = v.roundToInt().coerceIn(0, 60)) }
+                            },
+                            valueRange = 0f..60f
+                        )
+                    }
+
+                    Text("Bitmap Bit Order", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = activePrinter.bitOrderOverride == null,
+                            onClick = { onUpdateActivePrinter { it.copy(bitOrderOverride = null) } },
+                            label = { Text("Protocol Default (${activePrinter.protocolFamily.defaultBitOrder.displayName})") }
+                        )
+                        BitOrder.entries.forEach { order ->
+                            FilterChip(
+                                selected = activePrinter.bitOrderOverride == order,
+                                onClick = { onUpdateActivePrinter { it.copy(bitOrderOverride = order) } },
+                                label = { Text(order.displayName) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider()
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onScan,
+                enabled = !state.isScanning && state.hasBtPermissions,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.BluetoothSearching, null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (state.isScanning) "Scanning..." else "Scan Bluetooth")
+            }
+            OutlinedButton(onClick = onRefresh) {
+                Icon(Icons.Rounded.Refresh, null)
+            }
+        }
+
+        if (state.usbDevices.isNotEmpty()) {
+            Text("USB-C OTG Printers", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            state.usbDevices.forEach { usb ->
+                val isSelected = activePrinter?.transportMode == TransportMode.USB_OTG &&
+                    (activePrinter.usbDeviceId == usb.deviceId ||
+                        (activePrinter.usbVendorId == usb.vendorId && activePrinter.usbProductId == usb.productId))
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.White
+                    ),
+                    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectUsb(usb) }
+                ) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Usb, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(usb.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "VID:${"%04X".format(usb.vendorId)} PID:${"%04X".format(usb.productId)} • " +
+                                    if (usb.hasPermission) "Permission Granted" else "Tap to Grant USB Access",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (isSelected) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        Text("Bluetooth Devices (Tap to Add or Link)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        if (!state.isBluetoothEnabled) {
+            Text("Bluetooth is off. Turn on Bluetooth or plug in USB-C OTG.", color = Color(0xFFB91C1C))
+        }
+        if (state.devices.isEmpty()) {
+            Text("No Bluetooth devices found. Pair your thermal printer in Android settings or tap Scan.", style = MaterialTheme.typography.bodyMedium)
+        } else {
+            state.devices.forEach { dev ->
+                val isSelected = activePrinter?.bluetoothMac == dev.address &&
+                    activePrinter.transportMode != TransportMode.USB_OTG
+                val matchBadge = when (dev.detectedProtocol) {
+                    ProtocolFamily.PHOMEMO_M832 -> " • Phomemo Match"
+                    ProtocolFamily.ESC_POS_RASTER -> " • ESC/POS / Core Match"
+                    ProtocolFamily.CAT_BLE_5178 -> " • Pocket BLE Match"
+                    null -> ""
+                }
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.White
+                    ),
+                    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectDevice(dev) }
+                ) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(dev.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${dev.address} • ${if (dev.isPaired) "Paired" else "Discovered"}$matchBadge",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (isSelected) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        // Hardware Status Poll Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Hardware Status", fontWeight = FontWeight.Bold)
+                    OutlinedButton(
+                        onClick = onQueryStatus,
+                        enabled = hasTransport && !state.isCheckingStatus && !state.printStatus.isPrinting
+                    ) {
+                        Text(if (state.isCheckingStatus) "Checking..." else "Check Status")
+                    }
+                }
+                val hs = state.hardwareStatus
+                if (hs != null) {
+                    val bat = hs.batteryPercent?.let { "$it%" } ?: "N/A"
+                    val paper = hs.paperOk?.let { if (it) "OK" else "OUT" } ?: "N/A"
+                    val cover = hs.coverClosed?.let { if (it) "Closed" else "OPEN" } ?: "N/A"
+                    val heat = hs.overheat?.let { if (it) "OVERHEAT" else "OK" } ?: "N/A"
+                    Text("Battery: $bat • Paper: $paper • Cover: $cover • Temp: $heat", style = MaterialTheme.typography.bodyMedium)
+                    Text("Raw RX: ${hs.rawHex}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                } else {
+                    Text("Tap Check Status to poll battery, paper, cover, and printhead status.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        Text("Calibration & Test Prints", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onCalibrationPrint,
+                enabled = !state.printStatus.isPrinting && hasTransport,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+            ) {
+                Icon(Icons.Rounded.Straighten, null)
+                Spacer(Modifier.width(6.dp))
+                Text("1.2\" Banner Test")
+            }
+            Button(
+                onClick = onLabelCalibrationPrint,
+                enabled = !state.printStatus.isPrinting && hasTransport
+            ) {
+                Icon(Icons.Rounded.LocalOffer, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Label Test")
+            }
+            if (settings.effectiveCapabilities.paperProfiles.any { it.category == M832Protocol.MediaCategory.FANFOLD }) {
+                OutlinedButton(onClick = onFanFoldCalibrationPrint, enabled = !state.printStatus.isPrinting && hasTransport) {
+                    Text("Fan-Fold Test")
+                }
+            }
+            OutlinedButton(onClick = onFeedPaper, enabled = !state.printStatus.isPrinting && hasTransport) {
+                Text("Feed Paper")
+            }
+        }
+
+        if (state.history.isNotEmpty()) {
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Recent Jobs (Tap to Re-Print)", style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(onClick = onClearHistory) { Text("Clear") }
+            }
+            state.history.forEach { entry ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !state.printStatus.isPrinting && hasTransport) { onReprint(entry) }
+                ) {
+                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(entry.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(entry.summary, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.Rounded.Print, contentDescription = "Re-Print", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Diagnostic Log", style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = onClearLogs) { Text("Clear") }
+        }
+        Surface(
+            color = Color(0xFF0F172A),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 140.dp, max = 260.dp)
+        ) {
+            val logText = if (state.logs.isEmpty()) "No events yet." else state.logs.joinToString("\n")
+            Text(
+                text = logText,
+                color = Color(0xFFE2E8F0),
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .padding(10.dp)
+                    .verticalScroll(rememberScrollState())
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DriverSettingsTab(
+    state: MainUiState,
+    onUpdateSettings: ((DriverSettings) -> DriverSettings) -> Unit,
+    onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
+    onAddCustomPreset: (String, Float, Float, M832Protocol.MediaCategory, M832Protocol.MediaType) -> Unit,
+    onDeleteCustomPreset: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val settings = state.settings
+    val caps = settings.effectiveCapabilities
+    var presetName by remember { mutableStateOf("") }
+    var presetWmm by remember { mutableStateOf("50") }
+    var presetHmm by remember { mutableStateOf("30") }
+    var presetMediaType by remember { mutableStateOf(M832Protocol.MediaType.GAP_LABEL) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("System Android Print Driver", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Enable \"Thermal Banner Printer Driver\" in Android Printing Settings to print simultaneously to any saved Phomemo, Core Innovations, or ESC/POS printer directly from Chrome, Gmail, or PDF apps.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Button(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_PRINT_SETTINGS)) } }) {
+                    Icon(Icons.Rounded.Settings, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open Android Print Settings")
+                }
+            }
+        }
+
+        Text("Custom Media Sizes (Available in App & PrintService)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = presetName,
+                onValueChange = { presetName = it },
+                label = { Text("Name") },
+                singleLine = true,
+                modifier = Modifier.weight(1.4f)
+            )
+            OutlinedTextField(
+                value = presetWmm,
+                onValueChange = { presetWmm = it },
+                label = { Text("W (mm)") },
+                singleLine = true,
+                modifier = Modifier.weight(0.8f)
+            )
+            OutlinedTextField(
+                value = presetHmm,
+                onValueChange = { presetHmm = it },
+                label = { Text("H (mm)") },
+                singleLine = true,
+                modifier = Modifier.weight(0.8f)
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                M832Protocol.MediaType.GAP_LABEL,
+                M832Protocol.MediaType.BLACK_MARK,
+                M832Protocol.MediaType.CONTINUOUS
+            ).forEach { mt ->
+                FilterChip(
+                    selected = presetMediaType == mt,
+                    onClick = { presetMediaType = mt },
+                    label = { Text(mt.displayName) }
+                )
+            }
+        }
+        OutlinedButton(
+            onClick = {
+                val w = presetWmm.toFloatOrNull() ?: 50f
+                val h = presetHmm.toFloatOrNull() ?: 30f
+                onAddCustomPreset(presetName, w, h, M832Protocol.MediaCategory.LABEL, presetMediaType)
+                presetName = ""
+            }
+        ) {
+            Icon(Icons.Rounded.Add, null)
+            Spacer(Modifier.width(6.dp))
+            Text("Save Custom Label Preset")
+        }
+        settings.customPresets.forEach { preset ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(preset.name, fontWeight = FontWeight.SemiBold)
+                        Text("${preset.widthMm.toInt()}×${preset.heightMm.toInt()} mm • ${preset.mediaType.displayName}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = { onDeleteCustomPreset(preset.id) }) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete Preset")
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider()
+        Text("Active Roll Paper Width (${settings.activePrinter?.name ?: "Default"})", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            caps.rollWidths.forEach { roll ->
+                FilterChip(
+                    selected = settings.effectiveRollWidthDots == roll.widthDots,
+                    onClick = {
+                        onUpdateActivePrinter { it.copy(activeRollWidthDots = roll.widthDots) }
+                    },
+                    label = { Text(roll.displayName) }
+                )
+            }
+        }
+
+        HorizontalDivider()
+        Text("Label Alignment & Feed Settings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text("Label Horizontal Alignment", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            M832Protocol.LabelAlignment.entries.forEach { align ->
+                FilterChip(
+                    selected = settings.effectiveLabelAlignment == align,
+                    onClick = { onUpdateActivePrinter { it.copy(labelAlignment = align) } },
+                    label = { Text(align.displayName) }
+                )
+            }
+        }
+        Column {
+            Text("Label Horizontal Offset: ${String.format(Locale.US, "%.1f", settings.effectiveLabelHorizontalOffsetMm)} mm", style = MaterialTheme.typography.labelLarge)
+            Slider(
+                value = settings.effectiveLabelHorizontalOffsetMm,
+                onValueChange = { v ->
+                    val rounded = (v * 2f).roundToInt() / 2f
+                    onUpdateActivePrinter { it.copy(labelHorizontalOffsetMm = rounded) }
+                },
+                valueRange = -15f..15f
+            )
+        }
+        Column {
+            Text("Post-Label Feed: ${settings.effectiveLabelPostFeedUnits} units (0 = sensor auto-stop)", style = MaterialTheme.typography.labelLarge)
+            Slider(
+                value = settings.effectiveLabelPostFeedUnits.toFloat(),
+                onValueChange = { v -> onUpdateActivePrinter { it.copy(labelPostFeedUnits = v.roundToInt()) } },
+                valueRange = 0f..6f
+            )
+        }
+
+        if (caps.paperProfiles.any { it.category == M832Protocol.MediaCategory.FANFOLD }) {
+            HorizontalDivider()
+            Text("Fan-Fold Sheet Driver Settings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Column {
+                Text("Fan-Fold Sheet Length Trim: ${String.format(Locale.US, "%.1f", settings.effectiveFanFoldLengthTrimMm)} mm", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = settings.effectiveFanFoldLengthTrimMm,
+                    onValueChange = { v ->
+                        val rounded = (v * 2f).roundToInt() / 2f
+                        onUpdateActivePrinter { it.copy(fanFoldLengthTrimMm = rounded) }
+                    },
+                    valueRange = -10f..10f
+                )
+            }
+        }
+
+        HorizontalDivider()
+        Text("Thermal Quality, Auto-Cut & Pacing", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            M832Protocol.Darkness.entries.forEach { d ->
+                FilterChip(
+                    selected = settings.effectiveDarkness == d,
+                    onClick = { onUpdateActivePrinter { it.copy(darkness = d) } },
+                    label = { Text(d.displayName) }
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            M832Protocol.DitherMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = settings.effectiveDitherMode == mode,
+                    onClick = { onUpdateActivePrinter { it.copy(ditherMode = mode) } },
+                    label = { Text(mode.displayName) }
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            M832Protocol.BlockMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = settings.effectiveBlockMode == mode,
+                    onClick = { onUpdateActivePrinter { it.copy(blockMode = mode) } },
+                    label = { Text(mode.displayName) }
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AutoCutMode.entries.forEach { cut ->
+                FilterChip(
+                    selected = settings.effectiveAutoCutMode == cut,
+                    onClick = { onUpdateActivePrinter { it.copy(autoCutMode = cut) } },
+                    label = { Text("Cut: ${cut.displayName}") }
+                )
+            }
+        }
+        Column {
+            Text(
+                "Thermal Cooldown Pause: ${if (settings.effectiveCooldownEveryFeet == 0) "Off" else "Pause ${settings.effectiveCooldownSeconds}s every ${settings.effectiveCooldownEveryFeet} ft"}",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Slider(
+                value = settings.effectiveCooldownEveryFeet.toFloat(),
+                onValueChange = { v -> onUpdateActivePrinter { it.copy(cooldownEveryFeet = v.roundToInt()) } },
+                valueRange = 0f..10f
+            )
+            if (settings.effectiveCooldownEveryFeet > 0) {
+                Slider(
+                    value = settings.effectiveCooldownSeconds.toFloat(),
+                    onValueChange = { v -> onUpdateActivePrinter { it.copy(cooldownSeconds = v.roundToInt()) } },
+                    valueRange = 2f..15f
+                )
+            }
+        }
+        Column {
+            Text("Bluetooth Pacing Delay: ${settings.effectivePacingDelayMs} ms / chunk", style = MaterialTheme.typography.labelLarge)
+            Slider(
+                value = settings.effectivePacingDelayMs.toFloat(),
+                onValueChange = { v -> onUpdateActivePrinter { it.copy(pacingDelayMs = v.roundToInt().toLong()) } },
+                valueRange = 0f..25f
+            )
+        }
+        Column {
+            Text("Banner Tear-Off Feed at End: ${settings.effectiveTearFeedUnits} units", style = MaterialTheme.typography.labelLarge)
+            Slider(
+                value = settings.effectiveTearFeedUnits.toFloat(),
+                onValueChange = { v -> onUpdateActivePrinter { it.copy(tearFeedUnits = v.roundToInt()) } },
+                valueRange = 0f..10f
+            )
+        }
+        Column {
+            Text("Send Printer Disconnect / Drain Hold: ${settings.effectiveDisconnectTimeoutSec} s", style = MaterialTheme.typography.labelLarge)
+            Slider(
+                value = settings.effectiveDisconnectTimeoutSec.toFloat(),
+                onValueChange = { v -> onUpdateActivePrinter { it.copy(disconnectTimeoutSec = v.roundToInt().coerceIn(0, 60)) } },
+                valueRange = 0f..60f
+            )
+        }
+    }
+}

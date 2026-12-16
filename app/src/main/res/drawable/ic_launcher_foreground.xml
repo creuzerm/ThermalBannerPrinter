@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Printer body -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,36h52c3.3,0 6,2.7 6,6v18c0,3.3 -2.7,6 -6,6h-6v-10H34v10h-6c-3.3,0 -6,-2.7 -6,-6V42c0,-3.3 2.7,-6 6,-6z" />
+    <!-- Top roll -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M36,24h36v12H36z" />
+    <!-- Continuous banner output -->
+    <path
+        android:fillColor="#F4B41A"
+        android:pathData="M36,56h36v28l-6,-4l-6,4l-6,-4l-6,4l-6,-4l-6,4V56z" />
+    <!-- Text lines on banner -->
+    <path
+        android:fillColor="#143D59"
+        android:pathData="M42,62h24v3H42zM42,68h24v3H42zM42,74h16v3H42z" />
+</vector>

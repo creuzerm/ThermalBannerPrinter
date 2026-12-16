@@ -1,0 +1,163 @@
+# Thermal Banner Printer
+
+An open-source, vendor-neutral Android (Kotlin + Jetpack Compose) thermal print studio and Android system `PrintService` for **simultaneous multi-printer thermal printing** over **Bluetooth (Classic SPP & BLE GATT)** and **USB-C OTG**.
+
+[![Android CI](https://github.com/creuzerm/ThermalBannerPrinter/actions/workflows/ci.yml/badge.svg)](https://github.com/creuzerm/ThermalBannerPrinter/actions/workflows/ci.yml)
+[![Release APK](https://github.com/creuzerm/ThermalBannerPrinter/actions/workflows/release.yml/badge.svg)](https://github.com/creuzerm/ThermalBannerPrinter/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+---
+
+## About This Project
+
+This is an **Antigravity AI-coded app** created for personal use to improve the printing experience on portable and desktop thermal printers I happen to own—removing artificial paper-length caps, bridging incompatible mobile apps, adding Android system `PrintService` support, and making one clean tool that talks to multiple printer brands side by side.
+
+I am **not affiliated with any printer manufacturer or vendor**, and I am publishing the source code and prebuilt APKs here simply in case they are useful to someone else.
+
+---
+
+## Download & Self-Updates (GitHub Releases + Obtainium)
+
+### Option 1: Direct APK Download
+Download the ready-to-install universal APK directly from the releases page:
+
+- **[Download Latest APK (GitHub Releases)](https://github.com/creuzerm/ThermalBannerPrinter/releases/latest)**
+- **[View All Releases & Checksums](https://github.com/creuzerm/ThermalBannerPrinter/releases)**
+
+Each tagged release (`vX.Y.Z`) automatically builds and attaches:
+- `ThermalBannerPrinter-vX.Y.Z.apk` (ready to install on Android 8.0+)
+- `ThermalBannerPrinter-vX.Y.Z.apk.sha256` (SHA-256 verification checksum)
+
+### Option 2: Auto-Update with Obtainium
+You can track and auto-update this app directly from GitHub Releases using **[Obtainium](https://github.com/ImranR98/Obtainium)**:
+
+1. Install **Obtainium** on your Android device.
+2. Tap **Add App** and paste the repository URL:
+   ```text
+   https://github.com/creuzerm/ThermalBannerPrinter
+   ```
+3. Keep the default **GitHub** source settings — every release ships a single universal `.apk` asset (`ThermalBannerPrinter-v<version>.apk`) alongside a `.sha256` checksum so Obtainium detects new versions automatically without custom APK regex filters.
+4. Tap **Add**, then **Install**. Obtainium will notify you and handle in-place updates whenever a new version tag is published.
+
+> **Maintainer Signing Note (For Seamless Obtainium Upgrades):**
+> Android requires APK updates to share the same signing certificate. If `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are configured in GitHub Repository Secrets, [release.yml](.github/workflows/release.yml) signs releases with your permanent release keystore; otherwise it falls back to debug-key signing so CI releases remain installable out of the box.
+
+---
+
+## Supported Printers & Wire Protocols
+
+Every saved printer stores its own protocol family, DPI, printhead width (dots), bitmap bit order, auto-cut mode, darkness, dithering, chunk pacing, and send/disconnect drain timeout (`0–60 s`).
+
+| Protocol Family | Wire Protocol | Default Spec | Compatible Devices |
+| :--- | :--- | :--- | :--- |
+| **Phomemo M832 / M832D** | `1F 11` media/density framing + `GS v 0` (`1D 76 30`) + `1A` telemetry | `300 DPI` • `2352 px` (8.5") • `MSB First` • `8s` drain | Phomemo M832, M832D, M08F, PR20, and compatible QuYin printers |
+| **Generic ESC/POS Raster** | `ESC @` (`1B 40`) + `GS v 0` (`1D 76 30`) + `ESC d` + optional `GS V` auto-cut + `DLE EOT 4` | `203 DPI` • `384 px` / `576 px` • `MSB First` • `30s` drain | Core Innovations CTP500 (Classic SPP/ESC-POS), generic 58 mm / 80 mm receipt & label printers |
+| **Core / Pocket BLE (`51 78`)** | `51 78` binary frames with CRC-8 (`0x07`), `0xAF` energy, `0xA6` lattice, `0xA2` raster rows | `203 DPI` • `384 px` (57 mm) • `LSB First` • `30s` drain | Core Innovations CTP500 (BLE `51 78` revisions) and MX / GB / GT pocket thermal printers |
+| **Custom Overrides** | Any family above with custom per-printer hardware values | Custom DPI (`72–600`) • Custom width (`64–4096 px`) | Tunable for rebranded or clone thermal hardware |
+
+See [PRD.md](PRD.md) for the Product Requirements Document and reverse-engineered wire protocol tables.
+
+---
+
+## Key Features
+
+- **Simultaneous Multi-Printer Roster:** Save multiple named printers (e.g., multiple 8.5" banner printers, a 57 mm pocket printer, and an 80 mm ESC/POS receipt printer) and switch active targets from the top bar on any tab.
+- **Concurrent System Android `PrintService`:** Exposes every saved and detected Bluetooth/USB printer in Android's native Print dialog (`ThermalPrintService` → *"Thermal Banner Printer Driver"*), advertising per-printer DPI and paper sizes.
+- **Per-Device Concurrency Locking:** `TransportLockManager` assigns a coroutine `Mutex` per physical endpoint so different printers can stream concurrently while jobs targeting the same device serialize safely.
+- **Continuous Banners (up to 32 ft) & Mega-Banner Tiling (`1×` / `2×` / `3×`):** Auto-rotates multi-line text with **Solid**, **Hollow Outline**, and **Double Outline** styles, borders, edge registration marks, and Android Share-Sheet support (`text/plain`, `image/*`, `application/pdf`).
+- **Fan-Fold Sheets (`8.5" × 11"` & `A4`):** Black-Mark (`0x26`) or Plain Pad (`0x0B`), sheet length trim (`±10 mm`), PDF page-range filtering, and reverse stacking order.
+- **4×6 & Custom Labels:** Built-in `4" × 6"`, `4" × 4"`, `3" × 2"`, `2" × 1"`, pocket strips, and saved **Custom Media Presets** (`W × H` mm), plus **Carrier PDF Crop Presets** (`Auto Smart`, `Full`, `Top ½`, `Bottom ½`, `Left ½`, `Right ½`, `Manual Box`), auto 90° rotation, **Crisp Barcode Mode**, and horizontal alignment/offset calibration.
+- **Quick Label Maker:** On-device ZXing rendering for **QR Code**, **Wi-Fi QR**, **Code-128 Barcode**, **Storage Bin**, and **Address** labels scaled to each printer's DPI.
+- **Live 1-Bit Thermal Preview & Diagnostics:** **Floyd-Steinberg**, **Atkinson**, and **Hard B&W Threshold** dithering with **Brightness**, **Contrast**, **Threshold**, **Invert**, and **Horizontal Mirror**, pre-print hardware status polling, 1.2" calibration strips, thermal cooldown pacing, Foreground Service + Wake Lock, and recent job re-printing.
+
+---
+
+## Architecture Overview
+
+| Package | Responsibility |
+| :--- | :--- |
+| `app/src/main/java/dev/thermalbanner/printer/protocol/` | `ThermalProtocolDriver`, `ProtocolFamily`, `DriverRegistry`, `PhomemoM832Driver`, `EscPosRasterDriver`, `CatBleProtocolDriver`, and `StreamingMonochromeEncoder` (`MSB_FIRST` / `LSB_FIRST`) |
+| `app/src/main/java/dev/thermalbanner/printer/render/` | Streaming `BandSource` / `PagedSource` renderers (`BannerRenderer.kt`, `PagedMediaRenderer.kt`, `LabelMakerRenderer.kt`, `ThermalPreviewUtil.kt`) parameterized by `dpi` and `headWidthDots` |
+| `app/src/main/java/dev/thermalbanner/printer/bluetooth/` | `ThermalBluetoothTransport` (Classic SPP + BLE GATT streaming and status polling) and `TransportLockManager` |
+| `app/src/main/java/dev/thermalbanner/printer/usb/` | `ThermalUsbTransport` (USB Printer Class / known VID bulk OUT/IN transfers and VID/PID device resolution) |
+| `app/src/main/java/dev/thermalbanner/printer/printservice/` | `ThermalPrintService` (Android system `PrintService` publishing simultaneous printers and routing queued PDF jobs) |
+| `app/src/main/java/dev/thermalbanner/printer/service/` | `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
+| `app/src/main/java/dev/thermalbanner/printer/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`) and `PrintHistoryStore` |
+| `app/src/main/java/dev/thermalbanner/printer/ui/` | `MainViewModel` and Jetpack Compose UI (`ThermalBannerApp.kt`) |
+| `app/src/test/java/dev/thermalbanner/printer/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`) |
+
+---
+
+## Building from Source & TDD
+
+### Prerequisites
+- **JDK 17 or 18**
+- **Android SDK** (`compileSdk = 34`, `buildToolsVersion = "34.0.0"`)
+- **Target Device:** Android 8.0+ (`minSdk = 26`, `targetSdk = 34`)
+
+### 1. Configure `local.properties`
+Create a `local.properties` file in the repository root (excluded from Git via `.gitignore`):
+
+```properties
+# Linux / macOS
+sdk.dir=/path/to/Android/Sdk
+
+# Windows example
+# sdk.dir=C\:\\Users\\<your-user>\\AppData\\Local\\Android\\Sdk
+```
+
+### 2. Run TDD Tests & Build APKs
+
+**Linux / macOS:**
+```bash
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+./gradlew assembleRelease
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+**Windows (PowerShell):**
+```powershell
+.\gradlew.bat testDebugUnitTest
+.\gradlew.bat assembleDebug
+.\gradlew.bat assembleRelease
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+### 3. CI/CD Workflows
+- **[CI (TDD & Debug APK)](.github/workflows/ci.yml):** Runs on every push/PR to `main`, executes `./gradlew testDebugUnitTest`, uploads JUnit XML reports, and publishes a downloadable debug APK workflow artifact.
+- **[Release APK (Obtainium)](.github/workflows/release.yml):** Runs on `v*` tags (or manual dispatch), enforces the `./gradlew testDebugUnitTest` TDD gate, stamps `versionName` / monotonic `versionCode` from the tag, builds `assembleRelease`, and creates a GitHub Release with `ThermalBannerPrinter-vX.Y.Z.apk` and its `.sha256` checksum.
+
+### 4. Enable the System Print Service (Optional)
+1. Open **Android Settings → Connected devices → Connection preferences → Printing** (or tap **Open Android Print Settings** in the app's **Driver** tab).
+2. Enable **Thermal Banner Printer Driver**.
+3. Saved Bluetooth and USB printers appear automatically in the Android print dialog.
+
+---
+
+## Adding a New Printer Protocol
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full TDD guide. In brief:
+1. Write unit tests first in `app/src/test/java/dev/thermalbanner/printer/`.
+2. Implement `ThermalProtocolDriver` in `app/src/main/java/dev/thermalbanner/printer/protocol/`.
+3. Register the protocol in `ProtocolFamily` (`ThermalProtocol.kt`) and `DriverRegistry.kt`.
+4. Verify `./gradlew testDebugUnitTest` and `./gradlew assembleDebug` pass.
+
+---
+
+## Privacy, Permissions & Offline Guarantee
+
+- **100% Local & Offline:** No analytics, telemetry, ads, or network calls (`AndroidManifest.xml` does not declare `INTERNET`). See [SECURITY.md](SECURITY.md).
+- **Permissions Used:**
+  - `BLUETOOTH_CONNECT` & `BLUETOOTH_SCAN` (`neverForLocation`; legacy BT/location permissions scoped to `maxSdkVersion="30"`): Discover and print to Bluetooth thermal printers.
+  - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `WAKE_LOCK`: Keep long banner print jobs running if the screen turns off.
+  - `POST_NOTIFICATIONS`: Show live print progress and the **Cancel** action.
+  - `android.hardware.usb.host` (`required="false"`): Optional USB-C OTG printing.
+
+---
+
+## License & Disclaimer
+
+Licensed under the [MIT License](LICENSE).
+
+This is an independent personal/community open-source project and is not affiliated with, endorsed by, or supported by Phomemo, QuYin, Core Innovations, Seiko Epson Corporation, or any other hardware manufacturer. All product names and trademarks remain the property of their respective owners.
