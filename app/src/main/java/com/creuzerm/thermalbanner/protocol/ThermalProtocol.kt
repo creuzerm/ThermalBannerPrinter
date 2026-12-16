@@ -23,7 +23,7 @@ enum class ProtocolFamily(
     val defaultBleCharHints: List<String>
 ) {
     PHOMEMO_M832(
-        displayName = "Phomemo M832 / M832D",
+        displayName = "Wide 300 DPI Raster (1F 11 + GS v 0)",
         defaultDpi = 300,
         defaultHeadWidthDots = 2352,
         defaultBitOrder = BitOrder.MSB_FIRST,
@@ -33,7 +33,7 @@ enum class ProtocolFamily(
         defaultBleCharHints = listOf("ff02", "ae01")
     ),
     ESC_POS_RASTER(
-        displayName = "Generic ESC/POS Raster",
+        displayName = "ESC/POS Raster (GS v 0)",
         defaultDpi = 203,
         defaultHeadWidthDots = 384,
         defaultBitOrder = BitOrder.MSB_FIRST,
@@ -43,7 +43,7 @@ enum class ProtocolFamily(
         defaultBleCharHints = listOf("ff02", "ae01", "2af1", "bef8d6c9")
     ),
     CAT_BLE_5178(
-        displayName = "Core / Pocket BLE (51 78)",
+        displayName = "Pocket BLE Framed (51 78)",
         defaultDpi = 203,
         defaultHeadWidthDots = 384,
         defaultBitOrder = BitOrder.LSB_FIRST,

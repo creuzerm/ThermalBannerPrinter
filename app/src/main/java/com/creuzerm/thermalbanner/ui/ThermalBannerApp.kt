@@ -76,9 +76,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -107,8 +109,12 @@ import com.creuzerm.thermalbanner.protocol.ProtocolFamily
 import com.creuzerm.thermalbanner.render.BannerBorderStyle
 import com.creuzerm.thermalbanner.render.BannerFont
 import com.creuzerm.thermalbanner.render.BannerTextStyle
+import com.creuzerm.thermalbanner.render.FitMode
 import com.creuzerm.thermalbanner.render.LabelTemplate
+import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
+import com.creuzerm.thermalbanner.render.clampScalePercent
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val AppColorScheme = lightColorScheme(
@@ -136,8 +142,17 @@ fun ThermalBannerApp(
 ) {
     val state by viewModel.uiState.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    var handledRedirectNonce by rememberSaveable { mutableLongStateOf(0L) }
     var showPrinterMenu by remember { mutableStateOf(false) }
     val activePrinter = state.settings.activePrinter
+
+    LaunchedEffect(state.tabRedirectNonce) {
+        val targetTab = state.requestedTab
+        if (targetTab != null && state.tabRedirectNonce > handledRedirectNonce) {
+            selectedTab = targetTab
+            handledRedirectNonce = state.tabRedirectNonce
+        }
+    }
 
     MaterialTheme(colorScheme = AppColorScheme) {
         Scaffold(
@@ -316,6 +331,7 @@ fun ThermalBannerApp(
                         onSetPrintMode = viewModel::setPrintMode,
                         onUpdateMedia = viewModel::updateMediaOptions,
                         onUpdateActivePrinter = viewModel::updateActivePrinter,
+                        onCancelStagedJob = viewModel::cancelStagedPrintJob,
                         onPrint = viewModel::printMediaBanner,
                         onGoToPrinter = { selectedTab = 3 }
                     )
@@ -646,6 +662,31 @@ private fun TextBannerTab(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun ContentScaleSelector(
+    scalePercent: Int,
+    onScaleChange: (Int) -> Unit
+) {
+    Column {
+        Text("Content Scale: $scalePercent%", style = MaterialTheme.typography.labelLarge)
+        Slider(
+            value = scalePercent.toFloat(),
+            onValueChange = { v -> onScaleChange(clampScalePercent((v / 5f).roundToInt() * 5)) },
+            valueRange = 25f..150f
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(50, 75, 100, 125, 150).forEach { pct ->
+                FilterChip(
+                    selected = scalePercent == pct,
+                    onClick = { onScaleChange(pct) },
+                    label = { Text("$pct%") }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun MediaBannerTab(
     state: MainUiState,
     onPickImage: () -> Unit,
@@ -653,6 +694,7 @@ private fun MediaBannerTab(
     onSetPrintMode: (M832Protocol.MediaCategory) -> Unit,
     onUpdateMedia: ((MediaSelectionState) -> MediaSelectionState) -> Unit,
     onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
+    onCancelStagedJob: () -> Unit,
     onPrint: () -> Unit,
     onGoToPrinter: () -> Unit
 ) {
@@ -670,6 +712,41 @@ private fun MediaBannerTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val staged = state.stagedPrintJob
+        if (staged != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "Queued from Android Print: ${staged.label}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Printer: ${active?.name ?: "Select below"} • Copies: ${staged.copies} • System paper: ${staged.mediaSizeId ?: "Default"}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Adjust paper mode, length, scale, or printer below, then tap Print.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedButton(
+                        onClick = onCancelStagedJob,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Close, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Cancel Android Print Job")
+                    }
+                }
+            }
+        }
+
         Text("Paper / Media Mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             M832Protocol.MediaCategory.entries.forEach { cat ->
@@ -966,6 +1043,21 @@ private fun MediaBannerTab(
             }
 
             if (media.printMode != M832Protocol.MediaCategory.BANNER) {
+                Text("Fit Mode", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FitMode.entries.forEach { fm ->
+                        FilterChip(
+                            selected = media.fitMode == fm,
+                            onClick = { onUpdateMedia { it.copy(fitMode = fm) } },
+                            label = { Text(fm.displayName) }
+                        )
+                    }
+                }
+                ContentScaleSelector(
+                    scalePercent = media.scalePercent,
+                    onScaleChange = { pct -> onUpdateMedia { it.copy(scalePercent = pct) } }
+                )
+
                 if (media.isPdf) {
                     OutlinedTextField(
                         value = media.pageRangeExpr,
@@ -1071,33 +1163,57 @@ private fun MediaBannerTab(
                             onCheckedChange = { v -> onUpdateMedia { it.copy(seamlessPdfStitch = v) } }
                         )
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Proportional Aspect Length", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                if (media.autoLength) "Scales naturally to roll width"
-                                else String.format(Locale.US, "Stretch/fit to %.1f ft", media.fixedLengthFeet),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        Switch(
-                            checked = media.autoLength,
-                            onCheckedChange = { v -> onUpdateMedia { it.copy(autoLength = v) } }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Proportional Aspect Length", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (media.autoLength) "Scales naturally to roll width"
+                            else String.format(Locale.US, "Fit / stretch length to %.2f ft", media.fixedLengthFeet),
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    if (!media.autoLength) {
-                        Slider(
-                            value = media.fixedLengthFeet,
-                            onValueChange = { ft -> onUpdateMedia { it.copy(fixedLengthFeet = (ft * 2f).roundToInt() / 2f) } },
-                            valueRange = 0.5f..32f
+                    Switch(
+                        checked = media.autoLength,
+                        onCheckedChange = { v -> onUpdateMedia { it.copy(autoLength = v) } }
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = media.autoLength,
+                        onClick = { onUpdateMedia { it.copy(autoLength = true) } },
+                        label = { Text("Auto") }
+                    )
+                    listOf(
+                        0.5f to "6\"",
+                        1.0f to "1 ft",
+                        2.0f to "2 ft",
+                        4.0f to "4 ft",
+                        8.0f to "8 ft"
+                    ).forEach { (ft, label) ->
+                        FilterChip(
+                            selected = !media.autoLength && abs(media.fixedLengthFeet - ft) < 0.05f,
+                            onClick = { onUpdateMedia { it.copy(autoLength = false, fixedLengthFeet = ft) } },
+                            label = { Text(label) }
                         )
                     }
                 }
+                if (!media.autoLength) {
+                    Slider(
+                        value = media.fixedLengthFeet,
+                        onValueChange = { ft -> onUpdateMedia { it.copy(fixedLengthFeet = clampBannerLengthFeet(ft)) } },
+                        valueRange = 0.25f..32f
+                    )
+                }
+                ContentScaleSelector(
+                    scalePercent = media.scalePercent,
+                    onScaleChange = { pct -> onUpdateMedia { it.copy(scalePercent = pct) } }
+                )
             }
 
             // Pre-dither tone sliders
@@ -1685,8 +1801,8 @@ private fun PrinterTab(
                 val isSelected = activePrinter?.bluetoothMac == dev.address &&
                     activePrinter.transportMode != TransportMode.USB_OTG
                 val matchBadge = when (dev.detectedProtocol) {
-                    ProtocolFamily.PHOMEMO_M832 -> " • Phomemo Match"
-                    ProtocolFamily.ESC_POS_RASTER -> " • ESC/POS / Core Match"
+                    ProtocolFamily.PHOMEMO_M832 -> " • Wide 1F 11 Match"
+                    ProtocolFamily.ESC_POS_RASTER -> " • ESC/POS Match"
                     ProtocolFamily.CAT_BLE_5178 -> " • Pocket BLE Match"
                     null -> ""
                 }
@@ -1866,7 +1982,7 @@ private fun DriverSettingsTab(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("System Android Print Driver", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    "Enable \"Thermal Banner Printer Driver\" in Android Printing Settings to print simultaneously to any saved Phomemo, Core Innovations, or ESC/POS printer directly from Chrome, Gmail, or PDF apps.",
+                    "Enable \"Thermal Banner Printer Driver\" in Android Printing Settings to print simultaneously to any saved thermal printer directly from Chrome, Gmail, or PDF apps.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Button(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_PRINT_SETTINGS)) } }) {

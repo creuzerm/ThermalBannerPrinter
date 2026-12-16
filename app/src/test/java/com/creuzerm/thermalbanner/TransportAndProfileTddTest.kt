@@ -59,8 +59,13 @@ class TransportAndProfileTddTest {
 
     @Test
     fun driverRegistryTemplates_produceValidSavedPrinterProfiles() {
+        val forbiddenBrandTokens = listOf("phomemo", "core innovations", "ctp500", "epson")
         assertTrue(DriverRegistry.templates.isNotEmpty())
         for (tpl in DriverRegistry.templates) {
+            val combined = "${tpl.id} ${tpl.displayName} ${tpl.subtitle}".lowercase()
+            for (brand in forbiddenBrandTokens) {
+                assertTrue("Shipped template '${tpl.id}' should not contain brand '$brand'", !combined.contains(brand))
+            }
             val profile = SavedPrinterProfile.fromTemplate(tpl)
             assertTrue("${tpl.id} name blank", profile.name.isNotBlank())
             assertTrue("${tpl.id} invalid dpi", profile.dpi in 72..600)
@@ -71,6 +76,12 @@ class TransportAndProfileTddTest {
             assertEquals(profile.headWidthDots, caps.headWidthDots)
             assertTrue("${tpl.id} has no rollWidths", caps.rollWidths.isNotEmpty())
             assertTrue("${tpl.id} has no paperProfiles", caps.paperProfiles.isNotEmpty())
+        }
+        for (fam in ProtocolFamily.entries) {
+            val famName = fam.displayName.lowercase()
+            for (brand in forbiddenBrandTokens) {
+                assertTrue("ProtocolFamily '${fam.name}' displayName should not contain brand '$brand'", !famName.contains(brand))
+            }
         }
     }
 

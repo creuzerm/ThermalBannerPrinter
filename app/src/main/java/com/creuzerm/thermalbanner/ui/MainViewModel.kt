@@ -18,6 +18,8 @@ import com.creuzerm.thermalbanner.data.PrintHistoryStore
 import com.creuzerm.thermalbanner.data.PrintJobKind
 import com.creuzerm.thermalbanner.data.PrinterPrefs
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
+import com.creuzerm.thermalbanner.printservice.StagedPrintJob
+import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
@@ -27,6 +29,7 @@ import com.creuzerm.thermalbanner.render.BannerFont
 import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.CalibrationStripSource
 import com.creuzerm.thermalbanner.render.FanFoldCalibrationSource
+import com.creuzerm.thermalbanner.render.FitMode
 import com.creuzerm.thermalbanner.render.ImageBannerSource
 import com.creuzerm.thermalbanner.render.LabelCalibrationSource
 import com.creuzerm.thermalbanner.render.LabelMakerConfig
@@ -37,9 +40,12 @@ import com.creuzerm.thermalbanner.render.PageGeometry
 import com.creuzerm.thermalbanner.render.PagedImageSource
 import com.creuzerm.thermalbanner.render.PagedPdfSource
 import com.creuzerm.thermalbanner.render.PagedSource
+import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PdfBannerSource
 import com.creuzerm.thermalbanner.render.TextBannerConfig
 import com.creuzerm.thermalbanner.render.TextBannerSource
+import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
+import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
 import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.service.PrintExecutionHost
@@ -86,6 +92,8 @@ data class MediaSelectionState(
     val autoRotateLandscape: Boolean = true,
     val autoLength: Boolean = true,
     val fixedLengthFeet: Float = 3.0f,
+    val fitMode: FitMode = FitMode.FIT,
+    val scalePercent: Int = 100,
     val seamlessPdfStitch: Boolean = true,
     val crispBarcodeThreshold: Boolean = true,
     val adjustments: M832Protocol.ImageAdjustments = M832Protocol.ImageAdjustments(),
@@ -138,6 +146,9 @@ data class MainUiState(
     val textState: TextPreviewState = TextPreviewState(),
     val mediaState: MediaSelectionState = MediaSelectionState(),
     val labelMakerState: LabelMakerState = LabelMakerState(),
+    val stagedPrintJob: StagedPrintJob? = null,
+    val requestedTab: Int? = null,
+    val tabRedirectNonce: Long = 0L,
     val history: List<PrintHistoryEntry> = emptyList(),
     val printStatus: PrintStatus = PrintStatus(),
     val logs: List<String> = emptyList()
@@ -168,6 +179,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var textPreviewJob: Job? = null
     private var mediaPreviewJob: Job? = null
     private var labelMakerPreviewJob: Job? = null
+    private var lastAppliedStagedJobId: String? = null
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
@@ -176,6 +188,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshPermissionsAndDevices()
         scheduleTextPreview()
         scheduleLabelMakerPreview()
+        viewModelScope.launch {
+            ThermalPrintJobBridge.stagedJob.collect { staged ->
+                applyStagedPrintJob(staged)
+            }
+        }
     }
 
     override fun onCleared() {
@@ -606,6 +623,141 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scheduleLabelMakerPreview()
     }
 
+    fun requestTab(tabIndex: Int) {
+        _uiState.update { state ->
+            state.copy(
+                requestedTab = tabIndex,
+                tabRedirectNonce = state.tabRedirectNonce + 1L
+            )
+        }
+    }
+
+    fun syncStagedPrintJob() {
+        applyStagedPrintJob(ThermalPrintJobBridge.stagedJob.value, forceJump = true)
+    }
+
+    fun cancelStagedPrintJob() {
+        val current = ThermalPrintJobBridge.stagedJob.value ?: _uiState.value.stagedPrintJob
+        if (printJob?.isActive == true) {
+            cancelPrint()
+        }
+        if (current != null) {
+            ThermalPrintJobBridge.cancelCurrentJob("Cancelled in Thermal Banner Printer", getApplication())
+            appendLog("Queued print job cancelled: ${current.label}")
+        }
+        lastAppliedStagedJobId = null
+        _uiState.update { it.copy(stagedPrintJob = null) }
+    }
+
+    private fun applyStagedPrintJob(staged: StagedPrintJob?, forceJump: Boolean = false) {
+        if (staged == null) {
+            lastAppliedStagedJobId = null
+            _uiState.update { it.copy(stagedPrintJob = null) }
+            return
+        }
+        _uiState.update { it.copy(stagedPrintJob = staged) }
+        if (staged.jobId == lastAppliedStagedJobId) {
+            if (forceJump) requestTab(1)
+            return
+        }
+        lastAppliedStagedJobId = staged.jobId
+        ThermalPrintJobBridge.dismissHandoffNotification(getApplication())
+
+        // Activate target printer matched by profile ID, MAC address, or USB device ID.
+        val currentSettings = _uiState.value.settings
+        val matchedProfile = currentSettings.savedPrinters.firstOrNull { p ->
+            val rawTarget = staged.targetProfileId
+            (rawTarget != null && (p.id == rawTarget || "profile:${p.id}" == rawTarget)) ||
+                (!staged.fallbackMac.isNullOrBlank() && p.bluetoothMac.equals(staged.fallbackMac, ignoreCase = true)) ||
+                (staged.fallbackUsbDeviceId != null && p.usbDeviceId == staged.fallbackUsbDeviceId)
+        }
+        if (matchedProfile != null) {
+            selectActivePrinter(matchedProfile.id)
+        } else if (!staged.fallbackMac.isNullOrBlank()) {
+            _uiState.value.devices.firstOrNull { it.address.equals(staged.fallbackMac, ignoreCase = true) }?.let { btDev ->
+                addOrSelectBluetoothDevice(btDev)
+            }
+        } else if (staged.fallbackUsbDeviceId != null) {
+            _uiState.value.usbDevices.firstOrNull { it.deviceId == staged.fallbackUsbDeviceId }?.let { usbDev ->
+                addOrSelectUsbDevice(usbDev)
+            }
+        }
+
+        val parsedSize = parseSystemMediaSizeId(staged.mediaSizeId)
+        val updatedSettings = _uiState.value.settings
+        if (parsedSize is ParsedSystemMediaSize.RollWidth) {
+            val rollMatch = updatedSettings.effectiveCapabilities.rollWidths.firstOrNull { it.id == parsedSize.rollId }
+            if (rollMatch != null && updatedSettings.activePrinterId != null) {
+                updateActivePrinter { it.copy(activeRollWidthDots = rollMatch.widthDots) }
+            }
+        }
+
+        _uiState.update { state ->
+            val settings = state.settings
+            val capProfiles = settings.effectiveCapabilities.paperProfiles
+            val cur = state.mediaState
+            val sizedMedia = when (parsedSize) {
+                is ParsedSystemMediaSize.PaperProfileId -> {
+                    val match = capProfiles.firstOrNull { it.id == parsedSize.profileId }
+                    if (match != null) {
+                        val legacy = runCatching { M832Protocol.PaperProfile.valueOf(match.id) }.getOrNull()
+                        cur.copy(
+                            printMode = match.category,
+                            selectedProfileId = match.id,
+                            selectedProfile = legacy ?: cur.selectedProfile,
+                            selectedCustomPresetId = null,
+                            fitMode = FitMode.FIT,
+                            scalePercent = 100
+                        )
+                    } else cur.copy(printMode = M832Protocol.MediaCategory.BANNER, autoLength = true, scalePercent = 100)
+                }
+                is ParsedSystemMediaSize.CustomPresetId -> {
+                    val custom = settings.customPresets.firstOrNull { it.id == parsedSize.presetId }
+                    if (custom != null) {
+                        cur.copy(
+                            printMode = custom.category,
+                            selectedCustomPresetId = custom.id,
+                            fitMode = FitMode.FIT,
+                            scalePercent = 100
+                        )
+                    } else cur.copy(printMode = M832Protocol.MediaCategory.BANNER, autoLength = true, scalePercent = 100)
+                }
+                is ParsedSystemMediaSize.BannerLengthFeet -> {
+                    cur.copy(
+                        printMode = M832Protocol.MediaCategory.BANNER,
+                        autoLength = true,
+                        fixedLengthFeet = clampBannerLengthFeet(parsedSize.feet),
+                        fitMode = FitMode.FIT,
+                        scalePercent = 100
+                    )
+                }
+                is ParsedSystemMediaSize.RollWidth, null -> {
+                    cur.copy(
+                        printMode = M832Protocol.MediaCategory.BANNER,
+                        autoLength = true,
+                        fitMode = FitMode.FIT,
+                        scalePercent = 100
+                    )
+                }
+            }
+            state.copy(
+                mediaState = sizedMedia.copy(
+                    uri = Uri.fromFile(staged.pdfFile),
+                    isPdf = true,
+                    displayName = staged.label,
+                    copies = staged.copies.coerceIn(1, 50),
+                    pageRangeExpr = "",
+                    previewPageIndex = 0,
+                    error = null
+                ),
+                requestedTab = 1,
+                tabRedirectNonce = state.tabRedirectNonce + 1L
+            )
+        }
+        appendLog("Loaded Android Print job: ${staged.label} (${staged.mediaSizeId ?: "Default"})")
+        scheduleMediaPreview()
+    }
+
     fun setMediaUri(uri: Uri, mimeType: String?, displayName: String) {
         val isPdf = mimeType?.contains("pdf", ignoreCase = true) == true ||
             uri.toString().endsWith(".pdf", ignoreCase = true)
@@ -941,7 +1093,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pfd = pfd,
                 seamlessStitch = media.seamlessPdfStitch,
                 autoRotateLandscapePages = media.autoRotateLandscape,
-                dpi = dpi
+                dpi = dpi,
+                targetLengthFeet = if (media.autoLength) null else media.fixedLengthFeet,
+                scalePercent = media.scalePercent
             )
         } else {
             ImageBannerSource.fromUri(
@@ -952,7 +1106,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 targetLengthFeet = if (media.autoLength) null else media.fixedLengthFeet,
                 verticalTiles = media.verticalTiles,
                 tileIndex = tileIdx,
-                dpi = dpi
+                dpi = dpi,
+                scalePercent = media.scalePercent
             )
         }
     }
@@ -984,7 +1139,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 alignment = alignment,
                 horizontalOffsetMm = offsetMm,
                 sheetLengthTrimMm = trimMm,
-                headWidthDots = headDots
+                headWidthDots = headDots,
+                fitMode = media.fitMode,
+                scalePercent = media.scalePercent
             )
         } else {
             PagedImageSource.fromUri(
@@ -996,7 +1153,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 alignment = alignment,
                 horizontalOffsetMm = offsetMm,
                 sheetLengthTrimMm = trimMm,
-                headWidthDots = headDots
+                headWidthDots = headDots,
+                fitMode = media.fitMode,
+                scalePercent = media.scalePercent
             )
         }
     }
@@ -1102,6 +1261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     put("mode", media.printMode.name)
                 }.toString()
             )
+            val linkedJobId = state.stagedPrintJob?.jobId
             val tileIndices = if (!media.isPdf && media.verticalTiles > 1 && media.printAllTiles) {
                 (0 until media.verticalTiles).toList()
             } else {
@@ -1110,11 +1270,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             launchTiledBannerPrintJob(
                 jobLabel = if (media.isPdf) "PDF Banner" else "Image Banner",
                 adjustments = media.adjustments,
-                tileIndices = tileIndices
+                tileIndices = tileIndices,
+                linkedStagedJobId = linkedJobId
             ) { tile ->
                 openBannerMediaSource(media, widthDots, tile, dpi)
             }
         } else {
+            val linkedJobId = state.stagedPrintJob?.jobId
             val geom = resolveMediaGeometry(media, settings)
             val isLabel = geom.category == M832Protocol.MediaCategory.LABEL
             val customPreset = media.selectedCustomPresetId?.let { id ->
@@ -1145,7 +1307,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ditherMode = dither,
                 perPageFeedUnits = perPageFeed,
                 copies = media.copies,
-                adjustments = media.adjustments
+                adjustments = media.adjustments,
+                linkedStagedJobId = linkedJobId
             ) {
                 openPagedMediaSource(media, settings, geom)
             }
@@ -1315,6 +1478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         jobLabel: String,
         adjustments: M832Protocol.ImageAdjustments,
         tileIndices: List<Int>,
+        linkedStagedJobId: String? = null,
         createSource: suspend (tileIndex: Int) -> BandSource
     ) {
         val settings = _uiState.value.settings
@@ -1352,7 +1516,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             sendStreamOverActiveTransport(
                                 profile = profile,
                                 totalBytes = totalBytes,
-                                jobLabel = stripLabel
+                                jobLabel = stripLabel,
+                                onProgress = if (linkedStagedJobId != null) {
+                                    { stripFrac ->
+                                        val overall = ((idx + stripFrac) / totalTiles.toFloat()).coerceIn(0f, 1f)
+                                        ThermalPrintJobBridge.updateProgress(overall)
+                                    }
+                                } else null
                             ) { writeChunk ->
                                 source.streamToRaster(
                                     darkness = profile.darkness,
@@ -1381,13 +1551,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         source?.close()
                     }
                 }
+                if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
+                    ThermalPrintJobBridge.completeCurrentJob(getApplication())
+                    lastAppliedStagedJobId = null
+                    _uiState.update { it.copy(stagedPrintJob = null) }
+                }
                 _uiState.update {
                     it.copy(printStatus = PrintStatus(isPrinting = false, progress = 1f, message = "$jobLabel complete"))
                 }
             } catch (c: CancellationException) {
+                if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
+                    ThermalPrintJobBridge.cancelCurrentJob("Cancelled in Thermal Banner Printer", getApplication())
+                    lastAppliedStagedJobId = null
+                    _uiState.update { it.copy(stagedPrintJob = null) }
+                }
                 _uiState.update { it.copy(printStatus = PrintStatus(message = "Cancelled")) }
                 throw c
             } catch (t: Throwable) {
+                if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
+                    ThermalPrintJobBridge.cancelCurrentJob(t.message ?: "Print failed", getApplication())
+                    lastAppliedStagedJobId = null
+                    _uiState.update { it.copy(stagedPrintJob = null) }
+                }
                 appendLog("Print failed: ${t.message}")
                 _uiState.update { it.copy(printStatus = PrintStatus(message = "Failed: ${t.message}")) }
             } finally {
@@ -1404,6 +1589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         perPageFeedUnits: Int,
         copies: Int,
         adjustments: M832Protocol.ImageAdjustments = M832Protocol.ImageAdjustments(),
+        linkedStagedJobId: String? = null,
         createSource: suspend () -> PagedSource
     ) {
         val settings = _uiState.value.settings
@@ -1436,7 +1622,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         "$totalPages page(s), ${mediaType.displayName}, ${formatBytes(totalBytes)}"
                 )
                 TransportLockManager.withDeviceLock(profile.deviceLockKey) {
-                    sendStreamOverActiveTransport(profile, totalBytes, jobLabel) { writeChunk ->
+                    sendStreamOverActiveTransport(
+                        profile = profile,
+                        totalBytes = totalBytes,
+                        jobLabel = jobLabel,
+                        onProgress = if (linkedStagedJobId != null) {
+                            { frac -> ThermalPrintJobBridge.updateProgress(frac) }
+                        } else null
+                    ) { writeChunk ->
                         source.streamToRaster(
                             mediaType = mediaType,
                             darkness = darkness,
@@ -1452,13 +1645,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+                if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
+                    ThermalPrintJobBridge.completeCurrentJob(getApplication())
+                    lastAppliedStagedJobId = null
+                    _uiState.update { it.copy(stagedPrintJob = null) }
+                }
                 _uiState.update {
                     it.copy(printStatus = PrintStatus(isPrinting = false, progress = 1f, message = "$jobLabel complete"))
                 }
             } catch (c: CancellationException) {
+                if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
+                    ThermalPrintJobBridge.cancelCurrentJob("Cancelled in Thermal Banner Printer", getApplication())
+                    lastAppliedStagedJobId = null
+                    _uiState.update { it.copy(stagedPrintJob = null) }
+                }
                 _uiState.update { it.copy(printStatus = PrintStatus(message = "Cancelled")) }
                 throw c
             } catch (t: Throwable) {
+                if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
+                    ThermalPrintJobBridge.cancelCurrentJob(t.message ?: "Print failed", getApplication())
+                    lastAppliedStagedJobId = null
+                    _uiState.update { it.copy(stagedPrintJob = null) }
+                }
                 appendLog("Print failed: ${t.message}")
                 _uiState.update { it.copy(printStatus = PrintStatus(message = "Failed: ${t.message}")) }
             } finally {
@@ -1473,10 +1681,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         totalBytes: Long,
         jobLabel: String,
         drainOverride: Int? = null,
+        onProgress: ((Float) -> Unit)? = null,
         produce: suspend (writeChunk: suspend (ByteArray) -> Unit) -> Unit
     ) {
         val progressCb: (Long, Long, Float) -> Unit = { sent, total, kbps ->
             val frac = (sent.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f)
+            onProgress?.invoke(frac)
             PrintForegroundService.startOrUpdate(getApplication(), "Printing $jobLabel (${profile.name})", frac)
             _uiState.update {
                 it.copy(

@@ -11,6 +11,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
+import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
+import com.creuzerm.thermalbanner.printservice.ThermalPrintService
 import com.creuzerm.thermalbanner.ui.MainViewModel
 import com.creuzerm.thermalbanner.ui.ThermalBannerApp
 
@@ -50,7 +52,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val initialTab = handleIncomingIntent(intent) ?: 0
+        val initialTab = handleIncomingIntent(intent) ?: if (ThermalPrintJobBridge.stagedJob.value != null) 1 else 0
+        if (ThermalPrintJobBridge.stagedJob.value != null) {
+            ThermalPrintJobBridge.dismissHandoffNotification(this)
+            viewModel.syncStagedPrintJob()
+        }
 
         if (!viewModel.transport.hasConnectPermission() || !viewModel.transport.hasScanPermission()) {
             permissionLauncher.launch(ThermalBluetoothTransport.requiredPermissions())
@@ -72,15 +78,27 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissionsAndDevices()
+        if (ThermalPrintJobBridge.stagedJob.value != null) {
+            ThermalPrintJobBridge.dismissHandoffNotification(this)
+            viewModel.syncStagedPrintJob()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncomingIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)?.let { tab ->
+            viewModel.requestTab(tab)
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?): Int? {
         if (intent == null) return null
+        if (intent.getBooleanExtra(ThermalPrintService.EXTRA_FROM_PRINT_SERVICE, false)) {
+            ThermalPrintJobBridge.dismissHandoffNotification(this)
+            viewModel.syncStagedPrintJob()
+            return 1
+        }
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!sharedText.isNullOrBlank()) {

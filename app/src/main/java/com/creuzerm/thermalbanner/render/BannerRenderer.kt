@@ -361,23 +361,26 @@ class ImageBannerSource(
     targetLengthFeet: Float? = null,
     verticalTiles: Int = 1,
     tileIndex: Int = 0,
-    override val dpi: Int = M832Protocol.DPI
+    override val dpi: Int = M832Protocol.DPI,
+    scalePercent: Int = 100
 ) : BandSource {
 
     private val tiles: Int = verticalTiles.coerceIn(1, 3)
     private val activeTile: Int = tileIndex.coerceIn(0, tiles - 1)
     private val virtualCrossWidth: Int = widthDots * tiles
     private val rotate90: Boolean = autoRotateLandscape && sourceBitmap.width > sourceBitmap.height
+    private val contentScale: Float = scalePercent.coerceIn(25, 200) / 100f
 
     private val logicalW: Int = if (rotate90) sourceBitmap.height else sourceBitmap.width
     private val logicalH: Int = if (rotate90) sourceBitmap.width else sourceBitmap.height
+    private val hasExplicitLength: Boolean = targetLengthFeet != null
 
     override val totalHeightDots: Int = if (targetLengthFeet != null) {
         (targetLengthFeet.coerceIn(0.25f, 32f) * 12f * dpi).roundToInt().coerceAtLeast(64)
     } else {
-        ((logicalH.toDouble() / logicalW.toDouble()) * virtualCrossWidth.toDouble())
-            .roundToInt()
-            .coerceIn(64, 32 * 12 * dpi)
+        val naturalH = ((logicalH.toDouble() / logicalW.toDouble()) * virtualCrossWidth.toDouble())
+        val scaledH = if (contentScale < 1f) naturalH * contentScale.toDouble() else naturalH
+        scaledH.roundToInt().coerceIn(64, 32 * 12 * dpi)
     }
 
     private val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -399,6 +402,10 @@ class ImageBannerSource(
             val scaleY = totalHeightDots.toFloat() / sourceBitmap.height.toFloat()
             matrix.postScale(scaleX, scaleY)
         }
+        val sy = if (!hasExplicitLength && contentScale < 1f) 1f else contentScale
+        if (contentScale != 1f || sy != 1f) {
+            matrix.postScale(contentScale, sy, virtualCrossWidth / 2f, totalHeightDots / 2f)
+        }
         canvas.drawBitmap(sourceBitmap, matrix, drawPaint)
         canvas.restore()
     }
@@ -417,6 +424,10 @@ class ImageBannerSource(
             val scaleX = outW.toFloat() / sourceBitmap.width.toFloat()
             val scaleY = outH.toFloat() / sourceBitmap.height.toFloat()
             val m = Matrix().apply { setScale(scaleX, scaleY) }
+            val sx = if (!hasExplicitLength && contentScale < 1f) 1f else contentScale
+            if (sx != 1f || contentScale != 1f) {
+                m.postScale(sx, contentScale, outW / 2f, outH / 2f)
+            }
             canvas.drawBitmap(sourceBitmap, m, drawPaint)
             return bmp
         } else {
@@ -429,6 +440,10 @@ class ImageBannerSource(
             val scaleX = outW.toFloat() / sourceBitmap.width.toFloat()
             val scaleY = outH.toFloat() / sourceBitmap.height.toFloat()
             val m = Matrix().apply { setScale(scaleX, scaleY) }
+            val sy = if (!hasExplicitLength && contentScale < 1f) 1f else contentScale
+            if (contentScale != 1f || sy != 1f) {
+                m.postScale(contentScale, sy, outW / 2f, outH / 2f)
+            }
             canvas.drawBitmap(sourceBitmap, m, drawPaint)
             return bmp
         }
@@ -450,33 +465,12 @@ class ImageBannerSource(
             verticalTiles: Int = 1,
             tileIndex: Int = 0,
             maxSourceDimension: Int = 4096,
-            dpi: Int = M832Protocol.DPI
+            dpi: Int = M832Protocol.DPI,
+            scalePercent: Int = 100
         ): ImageBannerSource = withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                ?: throw IllegalArgumentException("Unable to open image URI: $uri")
-
-            val orientation = resolver.openInputStream(uri)?.use { stream ->
-                runCatching {
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL
-                    )
-                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-            } ?: ExifInterface.ORIENTATION_NORMAL
-
-            var sample = 1
-            val maxDim = max(bounds.outWidth, bounds.outHeight)
-            while (maxDim / sample > maxSourceDimension) {
-                sample *= 2
-            }
-
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val raw = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
-                ?: throw IllegalStateException("Failed to decode image: $uri")
+            val decoded = ImageUriDecoder.decodeRawAndOrientation(resolver, uri, maxSourceDimension)
+            val orientation = decoded.orientation
+            val raw = decoded.bitmap
 
             val oriented = applyExifOrientation(raw, orientation)
             ImageBannerSource(
@@ -486,7 +480,8 @@ class ImageBannerSource(
                 targetLengthFeet = targetLengthFeet,
                 verticalTiles = verticalTiles,
                 tileIndex = tileIndex,
-                dpi = dpi
+                dpi = dpi,
+                scalePercent = scalePercent
             )
         }
 
@@ -515,7 +510,9 @@ class PdfBannerSource(
     private val pfd: ParcelFileDescriptor,
     val seamlessStitch: Boolean,
     val autoRotateLandscapePages: Boolean = false,
-    override val dpi: Int = M832Protocol.DPI
+    override val dpi: Int = M832Protocol.DPI,
+    targetLengthFeet: Float? = null,
+    scalePercent: Int = 100
 ) : BandSource {
 
     private data class PageLayout(
@@ -529,12 +526,14 @@ class PdfBannerSource(
 
     private val lock = Any()
     private val renderer = PdfRenderer(pfd)
+    private val contentScale: Float = scalePercent.coerceIn(25, 200) / 100f
+    private val hasExplicitLength: Boolean = targetLengthFeet != null
     private val layouts: List<PageLayout>
     override val totalHeightDots: Int
     val pageCount: Int get() = renderer.pageCount
 
     init {
-        val list = mutableListOf<PageLayout>()
+        val rawLayouts = mutableListOf<PageLayout>()
         var cursorY = 0
         val count = renderer.pageCount
         for (i in 0 until count) {
@@ -561,7 +560,7 @@ class PdfBannerSource(
                     }
                 }
 
-                list.add(
+                rawLayouts.add(
                     PageLayout(
                         pageIndex = i,
                         rotate90 = rotate,
@@ -574,8 +573,39 @@ class PdfBannerSource(
                 cursorY += destH
             }
         }
-        layouts = list
-        totalHeightDots = cursorY.coerceAtLeast(64)
+        val naturalTotalH = cursorY.coerceAtLeast(64)
+        val desiredTotalH = when {
+            targetLengthFeet != null ->
+                (targetLengthFeet.coerceIn(0.25f, 32f) * 12f * dpi).roundToInt().coerceAtLeast(64)
+            contentScale < 1f ->
+                (naturalTotalH * contentScale).roundToInt().coerceAtLeast(64)
+            else -> naturalTotalH
+        }
+        if (desiredTotalH != naturalTotalH) {
+            val ratio = desiredTotalH.toDouble() / naturalTotalH.toDouble()
+            var scaledCursor = 0
+            layouts = rawLayouts.mapIndexed { idx, l ->
+                val newH = if (idx == rawLayouts.lastIndex) {
+                    (desiredTotalH - scaledCursor).coerceAtLeast(16)
+                } else {
+                    (l.destHeightPx * ratio).roundToInt().coerceAtLeast(16)
+                }
+                val newFullH = (l.fullScaledHeightPx * ratio).roundToInt().coerceAtLeast(16)
+                val newCropTop = (l.srcCropTopPx * ratio).roundToInt().coerceAtLeast(0)
+                val top = scaledCursor
+                scaledCursor += newH
+                l.copy(
+                    fullScaledHeightPx = newFullH,
+                    srcCropTopPx = newCropTop,
+                    destTopY = top,
+                    destHeightPx = newH
+                )
+            }
+            totalHeightDots = desiredTotalH
+        } else {
+            layouts = rawLayouts
+            totalHeightDots = naturalTotalH
+        }
     }
 
     override fun renderBand(startY: Int, bandHeight: Int, bitmap: Bitmap) {
@@ -584,13 +614,16 @@ class PdfBannerSource(
             canvas.drawColor(Color.WHITE)
 
             val bandEnd = startY + bandHeight
+            val drawYScaleFactor = if (!hasExplicitLength && contentScale < 1f) 1f else contentScale
             for (layout in layouts) {
                 val pageEnd = layout.destTopY + layout.destHeightPx
                 if (pageEnd <= startY || layout.destTopY >= bandEnd) continue
 
                 renderer.openPage(layout.pageIndex).use { page ->
                     val logicalW = if (layout.rotate90) page.height else page.width
-                    val scale = widthDots.toFloat() / logicalW.toFloat()
+                    val logicalH = if (layout.rotate90) page.width else page.height
+                    val baseScaleX = widthDots.toFloat() / logicalW.toFloat()
+                    val baseScaleY = layout.fullScaledHeightPx.toFloat() / logicalH.toFloat()
                     val pageOriginY = (layout.destTopY - startY - layout.srcCropTopPx).toFloat()
 
                     val matrix = Matrix()
@@ -598,8 +631,13 @@ class PdfBannerSource(
                         matrix.postRotate(90f)
                         matrix.postTranslate(page.height.toFloat(), 0f)
                     }
-                    matrix.postScale(scale, scale)
+                    matrix.postScale(baseScaleX, baseScaleY)
                     matrix.postTranslate(0f, pageOriginY)
+                    if (contentScale != 1f || drawYScaleFactor != 1f) {
+                        val cx = widthDots / 2f
+                        val cy = (layout.destTopY - startY) + layout.destHeightPx / 2f
+                        matrix.postScale(contentScale, drawYScaleFactor, cx, cy)
+                    }
 
                     val clipTop = max(0, layout.destTopY - startY)
                     val clipBottom = min(bandHeight, pageEnd - startY)
@@ -621,13 +659,14 @@ class PdfBannerSource(
             val canvas = Canvas(bmp)
             canvas.drawColor(Color.WHITE)
             val actualScaleY = previewH.toFloat() / totalHeightDots.toFloat()
+            val drawYScaleFactor = if (!hasExplicitLength && contentScale < 1f) 1f else contentScale
 
             for (layout in layouts) {
                 renderer.openPage(layout.pageIndex).use { page ->
                     val logicalW = if (layout.rotate90) page.height else page.width
+                    val logicalH = if (layout.rotate90) page.width else page.height
                     val pScaleX = previewW.toFloat() / logicalW.toFloat()
-                    val pScaleY = (layout.fullScaledHeightPx * actualScaleY) /
-                        (if (layout.rotate90) page.width else page.height).toFloat()
+                    val pScaleY = (layout.fullScaledHeightPx * actualScaleY) / logicalH.toFloat()
                     val originY = (layout.destTopY - layout.srcCropTopPx) * actualScaleY
 
                     val matrix = Matrix()
@@ -637,6 +676,11 @@ class PdfBannerSource(
                     }
                     matrix.postScale(pScaleX, pScaleY)
                     matrix.postTranslate(0f, originY)
+                    if (contentScale != 1f || drawYScaleFactor != 1f) {
+                        val cx = previewW / 2f
+                        val cy = (layout.destTopY + layout.destHeightPx / 2f) * actualScaleY
+                        matrix.postScale(contentScale, drawYScaleFactor, cx, cy)
+                    }
 
                     val clipTop = (layout.destTopY * actualScaleY).roundToInt().coerceIn(0, previewH)
                     val clipBottom = ((layout.destTopY + layout.destHeightPx) * actualScaleY)

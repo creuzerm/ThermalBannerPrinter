@@ -50,9 +50,9 @@ Every saved printer stores its own protocol family, DPI, printhead width (dots),
 
 | Protocol Family | Wire Protocol | Default Spec | Compatible Devices |
 | :--- | :--- | :--- | :--- |
-| **Phomemo M832 / M832D** | `1F 11` media/density framing + `GS v 0` (`1D 76 30`) + `1A` telemetry | `300 DPI` • `2352 px` (8.5") • `MSB First` • `8s` drain | Phomemo M832, M832D, M08F, PR20, and compatible QuYin printers |
-| **Generic ESC/POS Raster** | `ESC @` (`1B 40`) + `GS v 0` (`1D 76 30`) + `ESC d` + optional `GS V` auto-cut + `DLE EOT 4` | `203 DPI` • `384 px` / `576 px` • `MSB First` • `30s` drain | Core Innovations CTP500 (Classic SPP/ESC-POS), generic 58 mm / 80 mm receipt & label printers |
-| **Core / Pocket BLE (`51 78`)** | `51 78` binary frames with CRC-8 (`0x07`), `0xAF` energy, `0xA6` lattice, `0xA2` raster rows | `203 DPI` • `384 px` (57 mm) • `LSB First` • `30s` drain | Core Innovations CTP500 (BLE `51 78` revisions) and MX / GB / GT pocket thermal printers |
+| **Wide 300 DPI Raster (`1F 11 + GS v 0`)** | `1F 11` media/density framing + `GS v 0` (`1D 76 30`) + `1A` telemetry | `300 DPI` • `2352 px` (8.5") • `MSB First` • `8s` drain | Phomemo M832, M832D, M08F, PR20, and compatible QuYin printers |
+| **ESC/POS Raster (`GS v 0`)** | `ESC @` (`1B 40`) + `GS v 0` (`1D 76 30`) + `ESC d` + optional `GS V` auto-cut + `DLE EOT 4` | `203 DPI` • `384 px` / `576 px` • `MSB First` • `30s` drain | Core Innovations CTP500 (Classic SPP/ESC-POS), generic 58 mm / 80 mm receipt & label printers |
+| **Pocket BLE Framed (`51 78`)** | `51 78` binary frames with CRC-8 (`0x07`), `0xAF` energy, `0xA6` lattice, `0xA2` raster rows | `203 DPI` • `384 px` (57 mm) • `LSB First` • `30s` drain | Core Innovations CTP500 (BLE `51 78` revisions) and MX / GB / GT pocket thermal printers |
 | **Custom Overrides** | Any family above with custom per-printer hardware values | Custom DPI (`72–600`) • Custom width (`64–4096 px`) | Tunable for rebranded or clone thermal hardware |
 
 See [PRD.md](PRD.md) for the Product Requirements Document and reverse-engineered wire protocol tables.

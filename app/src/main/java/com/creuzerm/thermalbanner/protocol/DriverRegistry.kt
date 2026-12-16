@@ -19,9 +19,9 @@ object DriverRegistry {
 
     val templates: List<PrinterTemplate> = listOf(
         PrinterTemplate(
-            id = "phomemo_m832",
-            displayName = "Phomemo M832 / M832D",
-            subtitle = "300 DPI • 8.5\" (2352px) • 8s Drain",
+            id = "wide_85in_300dpi",
+            displayName = "8.5\" Wide Thermal (300 DPI)",
+            subtitle = "300 DPI • 8.5\" (2352px) • 1F 11 + GS v 0",
             protocolFamily = ProtocolFamily.PHOMEMO_M832,
             dpi = 300,
             headWidthDots = 2352,
@@ -31,9 +31,9 @@ object DriverRegistry {
             blockMode = M832Protocol.BlockMode.SEAMLESS
         ),
         PrinterTemplate(
-            id = "core_ctp500_escpos",
-            displayName = "Core Innovations CTP500 (ESC/POS)",
-            subtitle = "203 DPI • 57mm (384px) • 30s Drain • No Cut",
+            id = "generic_58mm_escpos",
+            displayName = "57–58mm Pocket / Receipt (ESC/POS)",
+            subtitle = "203 DPI • 57–58mm (384px) • 30s Drain",
             protocolFamily = ProtocolFamily.ESC_POS_RASTER,
             dpi = 203,
             headWidthDots = 384,
@@ -43,9 +43,9 @@ object DriverRegistry {
             blockMode = M832Protocol.BlockMode.CHUNKED_255
         ),
         PrinterTemplate(
-            id = "core_ctp500_ble",
-            displayName = "Core / Pocket BLE (51 78)",
-            subtitle = "203 DPI • 57mm (384px) • 30s Drain • Cat BLE",
+            id = "pocket_57mm_ble",
+            displayName = "57mm Pocket BLE (51 78)",
+            subtitle = "203 DPI • 57mm (384px) • 30s Drain",
             protocolFamily = ProtocolFamily.CAT_BLE_5178,
             dpi = 203,
             headWidthDots = 384,
@@ -55,26 +55,26 @@ object DriverRegistry {
             blockMode = M832Protocol.BlockMode.CHUNKED_255
         ),
         PrinterTemplate(
-            id = "generic_58mm_escpos",
-            displayName = "Generic 58mm ESC/POS",
-            subtitle = "203 DPI • 58mm (384px) • 30s Drain",
-            protocolFamily = ProtocolFamily.ESC_POS_RASTER,
-            dpi = 203,
-            headWidthDots = 384,
-            disconnectTimeoutSec = 30,
-            autoCutMode = AutoCutMode.DISABLED,
-            preferredTransport = TransportMode.AUTO,
-            blockMode = M832Protocol.BlockMode.CHUNKED_255
-        ),
-        PrinterTemplate(
             id = "generic_80mm_escpos",
-            displayName = "Generic 80mm ESC/POS Receipt",
-            subtitle = "203 DPI • 80mm (576px) • 15s Drain • Partial Cut",
+            displayName = "80mm Receipt Printer (ESC/POS)",
+            subtitle = "203 DPI • 80mm (576px) • Partial Cut",
             protocolFamily = ProtocolFamily.ESC_POS_RASTER,
             dpi = 203,
             headWidthDots = 576,
             disconnectTimeoutSec = 15,
             autoCutMode = AutoCutMode.PARTIAL,
+            preferredTransport = TransportMode.AUTO,
+            blockMode = M832Protocol.BlockMode.CHUNKED_255
+        ),
+        PrinterTemplate(
+            id = "generic_4in_escpos",
+            displayName = "4\" Label Printer (ESC/POS)",
+            subtitle = "203 DPI • 4\" (812px) • Label / Roll",
+            protocolFamily = ProtocolFamily.ESC_POS_RASTER,
+            dpi = 203,
+            headWidthDots = 812,
+            disconnectTimeoutSec = 15,
+            autoCutMode = AutoCutMode.DISABLED,
             preferredTransport = TransportMode.AUTO,
             blockMode = M832Protocol.BlockMode.CHUNKED_255
         )

@@ -1,52 +1,58 @@
 package com.creuzerm.thermalbanner.printservice
 
-import android.os.ParcelFileDescriptor
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.print.PrintAttributes
-import android.print.PrintJobId
 import android.print.PrinterCapabilitiesInfo
 import android.print.PrinterId
 import android.print.PrinterInfo
 import android.printservice.PrintJob
 import android.printservice.PrintService
 import android.printservice.PrinterDiscoverySession
+import androidx.core.app.NotificationCompat
+import com.creuzerm.thermalbanner.MainActivity
 import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
-import com.creuzerm.thermalbanner.bluetooth.TransportLockManager
 import com.creuzerm.thermalbanner.bluetooth.TransportMode
-import com.creuzerm.thermalbanner.data.CropPreset
 import com.creuzerm.thermalbanner.data.DriverSettings
 import com.creuzerm.thermalbanner.data.PrinterPrefs
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
-import com.creuzerm.thermalbanner.render.PageGeometry
-import com.creuzerm.thermalbanner.render.PagedPdfSource
-import com.creuzerm.thermalbanner.render.PdfBannerSource
-import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.usb.ThermalUsbTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
  * Android system [PrintService] that exposes all saved and detected thermal printers
  * simultaneously with per-printer DPI, head width, media sizes, auto-cut, and drain timeouts.
+ *
+ * Queued print jobs are buffered safely (reading [PrintJob.document] on the main thread) and
+ * handed off to [MainActivity] via [ThermalPrintJobBridge] so the user can interactively
+ * size, scale, crop, preview, and print.
  */
 class ThermalPrintService : PrintService() {
 
+    companion object {
+        const val CHANNEL_ID = "thermal_print_handoff"
+        const val HANDOFF_NOTIFICATION_ID = 4202
+        const val EXTRA_FROM_PRINT_SERVICE = "from_print_service"
+    }
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val activeJobs = ConcurrentHashMap<PrintJobId, Job>()
     private lateinit var prefs: PrinterPrefs
     private lateinit var btTransport: ThermalBluetoothTransport
     private lateinit var usbTransport: ThermalUsbTransport
@@ -56,6 +62,7 @@ class ThermalPrintService : PrintService() {
         prefs = PrinterPrefs(applicationContext)
         btTransport = ThermalBluetoothTransport(applicationContext)
         usbTransport = ThermalUsbTransport(applicationContext)
+        ensureNotificationChannel()
     }
 
     override fun onDestroy() {
@@ -68,60 +75,37 @@ class ThermalPrintService : PrintService() {
     }
 
     override fun onRequestCancelPrintJob(printJob: PrintJob) {
-        activeJobs.remove(printJob.id)?.cancel()
+        ThermalPrintJobBridge.onServiceCancelled(printJob, applicationContext)
         if (!printJob.isCompleted && !printJob.isFailed && !printJob.isCancelled) {
             printJob.cancel()
         }
     }
 
     override fun onPrintJobQueued(printJob: PrintJob) {
-        val settings = prefs.load()
-        val profile = resolveProfileForPrinterId(printJob.info.printerId, settings)
-
-        if (profile == null) {
-            printJob.fail("No thermal printer configured. Open Thermal Banner Printer app to add a printer.")
+        // PrintJob.getDocument() and PrintJob.getInfo() enforce main-thread execution on Android.
+        val dataFd = printJob.document.data
+        if (dataFd == null) {
+            printJob.fail("Print document has no PDF stream")
             return
         }
 
-        val useUsb = profile.transportMode == TransportMode.USB_OTG ||
-            (profile.bluetoothMac.isNullOrBlank() && (profile.usbDeviceId != null || profile.usbVendorId != null))
-        val resolvedUsbId = if (useUsb) {
-            usbTransport.resolveDeviceId(profile.usbDeviceId, profile.usbVendorId, profile.usbProductId)
-        } else {
-            null
-        }
-        val mac = profile.bluetoothMac
+        val info = printJob.info
+        val printerId = info.printerId
+        val mediaSizeId = info.attributes.mediaSize?.id
+        val copies = info.copies.coerceAtLeast(1)
+        val label = info.label?.ifBlank { "Print Job" } ?: "Print Job"
 
-        if (useUsb) {
-            if (resolvedUsbId == null) {
-                printJob.fail("USB printer \"${profile.name}\" is not connected. Plug it in and grant USB access in the app.")
-                return
-            }
-        } else {
-            if (mac.isNullOrBlank()) {
-                printJob.fail("No Bluetooth address set for \"${profile.name}\". Open Thermal Banner Printer app to link it.")
-                return
-            }
-            if (!btTransport.hasConnectPermission()) {
-                printJob.fail("Bluetooth permission required. Open Thermal Banner Printer app to grant Bluetooth access.")
-                return
-            }
-            if (!btTransport.isBluetoothEnabled()) {
-                printJob.fail("Bluetooth is turned off.")
-                return
-            }
-        }
+        val settings = prefs.load()
+        val resolvedProfile = resolveProfileForPrinterId(printerId, settings)
+        val fallbackMac = extractMacFromPrinterId(printerId)
+        val fallbackUsbId = extractUsbFromPrinterId(printerId)
 
         printJob.start()
+        printJob.block("Open Thermal Banner Printer to size, scale & print")
 
-        val job = serviceScope.launch {
-            var tempPdf: File? = null
-            var bannerSource: PdfBannerSource? = null
-            var pagedSource: PagedPdfSource? = null
-            try {
-                tempPdf = withContext(Dispatchers.IO) {
-                    val dataFd = printJob.document.data
-                        ?: throw IllegalStateException("Print document has no PDF stream")
+        serviceScope.launch {
+            val tempPdf = try {
+                withContext(Dispatchers.IO) {
                     val file = File.createTempFile("thermal_print_", ".pdf", cacheDir)
                     dataFd.use { pfd ->
                         FileInputStream(pfd.fileDescriptor).use { input ->
@@ -132,216 +116,80 @@ class ThermalPrintService : PrintService() {
                     }
                     file
                 }
-
-                val mediaId = printJob.info.attributes.mediaSize?.id
-                val copies = printJob.info.copies.coerceAtLeast(1)
-                val driver = profile.driver
-                val capabilities = profile.capabilities
-                val dpi = profile.dpi
-                val headWidthDots = profile.headWidthDots
-
-                val customPreset = mediaId?.removePrefix("CUSTOM_")?.let { id ->
-                    settings.customPresets.firstOrNull { it.id == id }
-                }
-                val profileOption = mediaId?.removePrefix("PROFILE_")?.let { id ->
-                    capabilities.paperProfiles.firstOrNull { it.id == id }
-                } ?: capabilities.paperProfiles.firstOrNull { it.id == mediaId }
-
-                val pfd = withContext(Dispatchers.IO) {
-                    ParcelFileDescriptor.open(tempPdf, ParcelFileDescriptor.MODE_READ_ONLY)
-                }
-
-                if (customPreset != null && customPreset.category != M832Protocol.MediaCategory.BANNER) {
-                    val isLabel = customPreset.category == M832Protocol.MediaCategory.LABEL
-                    val paged = withContext(Dispatchers.IO) {
-                        PagedPdfSource(
-                            geometry = PageGeometry.fromCustomPreset(customPreset, dpi, headWidthDots),
-                            pfd = pfd,
-                            cropPreset = if (isLabel) settings.cropMode else CropPreset.FULL_PAGE,
-                            alignment = customPreset.alignment,
-                            horizontalOffsetMm = customPreset.horizontalOffsetMm,
-                            headWidthDots = headWidthDots
-                        )
-                    }
-                    pagedSource = paged
-                    val dither = if (isLabel && settings.crispBarcodeMode) M832Protocol.DitherMode.THRESHOLD else profile.ditherMode
-                    val perPageFeed = if (isLabel) profile.labelPostFeedUnits else 0
-                    val totalEstimated = driver.estimatePagedJobBytes(
-                        widthDots = paged.outputWidthDots,
-                        pageHeightDots = paged.pageHeightDots,
-                        pageCount = paged.pageCount * copies,
-                        darkness = customPreset.darkness,
-                        mediaType = customPreset.mediaType,
-                        perPageFeedUnits = perPageFeed,
-                        autoCutMode = profile.autoCutMode
-                    )
-                    TransportLockManager.withDeviceLock(profile.deviceLockKey) {
-                        streamWithProgress(useUsb, resolvedUsbId, mac, profile, totalEstimated, printJob) { writeChunk ->
-                            paged.streamToRaster(
-                                mediaType = customPreset.mediaType,
-                                darkness = customPreset.darkness,
-                                ditherMode = dither,
-                                perPageFeedUnits = perPageFeed,
-                                copies = copies,
-                                driver = driver,
-                                autoCutMode = profile.autoCutMode,
-                                bitOrderOverride = profile.bitOrderOverride
-                            ) { bytes, _ -> writeChunk(bytes) }
-                        }
-                    }
-                } else if (profileOption != null && profileOption.category != M832Protocol.MediaCategory.BANNER) {
-                    val isLabel = profileOption.category == M832Protocol.MediaCategory.LABEL
-                    val paged = withContext(Dispatchers.IO) {
-                        PagedPdfSource(
-                            geometry = PageGeometry.fromProfileOption(profileOption),
-                            pfd = pfd,
-                            cropPreset = if (isLabel) {
-                                if (settings.smartCropLabels) settings.cropMode else CropPreset.FULL_PAGE
-                            } else CropPreset.FULL_PAGE,
-                            alignment = if (isLabel) profile.labelAlignment else M832Protocol.LabelAlignment.NATIVE_AUTO,
-                            horizontalOffsetMm = if (isLabel) profile.labelHorizontalOffsetMm else 0f,
-                            sheetLengthTrimMm = if (!isLabel) profile.fanFoldLengthTrimMm else 0f,
-                            headWidthDots = headWidthDots
-                        )
-                    }
-                    pagedSource = paged
-
-                    val mediaType = if (isLabel) profile.labelMediaType else profile.fanFoldMediaType
-                    val dither = if (isLabel && settings.crispBarcodeMode) M832Protocol.DitherMode.THRESHOLD else profile.ditherMode
-                    val perPageFeed = if (isLabel) profile.labelPostFeedUnits else 0
-                    val totalEstimated = driver.estimatePagedJobBytes(
-                        widthDots = paged.outputWidthDots,
-                        pageHeightDots = paged.pageHeightDots,
-                        pageCount = paged.pageCount * copies,
-                        darkness = profile.darkness,
-                        mediaType = mediaType,
-                        perPageFeedUnits = perPageFeed,
-                        autoCutMode = profile.autoCutMode
-                    )
-                    TransportLockManager.withDeviceLock(profile.deviceLockKey) {
-                        streamWithProgress(useUsb, resolvedUsbId, mac, profile, totalEstimated, printJob) { writeChunk ->
-                            paged.streamToRaster(
-                                mediaType = mediaType,
-                                darkness = profile.darkness,
-                                ditherMode = dither,
-                                perPageFeedUnits = perPageFeed,
-                                copies = copies,
-                                driver = driver,
-                                autoCutMode = profile.autoCutMode,
-                                bitOrderOverride = profile.bitOrderOverride
-                            ) { bytes, _ -> writeChunk(bytes) }
-                        }
-                    }
-                } else {
-                    val rollOverride = mediaId?.removePrefix("ROLL_")?.let { rId ->
-                        capabilities.rollWidths.firstOrNull { it.id == rId }?.widthDots
-                    }
-                    val targetWidthDots = customPreset?.widthDotsFor(dpi, headWidthDots)
-                        ?: rollOverride
-                        ?: profile.activeRollWidthDots.coerceIn(64, maxOf(headWidthDots, profile.activeRollWidthDots))
-
-                    val banner = withContext(Dispatchers.IO) {
-                        PdfBannerSource(
-                            widthDots = targetWidthDots,
-                            pfd = pfd,
-                            seamlessStitch = settings.pdfStitchTrimMargins,
-                            autoRotateLandscapePages = settings.pdfAutoRotateLandscape,
-                            dpi = dpi
-                        )
-                    }
-                    bannerSource = banner
-
-                    val totalEstimated = driver.estimateJobBytes(
-                        widthDots = banner.widthDots,
-                        totalHeightDots = banner.totalHeightDots,
-                        blockMode = profile.blockMode,
-                        darkness = profile.darkness,
-                        tearFeedUnits = profile.tearFeedUnits,
-                        autoCutMode = profile.autoCutMode
-                    )
-                    val cooldownLines = profile.cooldownEveryFeet * 12 * dpi
-                    TransportLockManager.withDeviceLock(profile.deviceLockKey) {
-                        streamWithProgress(useUsb, resolvedUsbId, mac, profile, totalEstimated, printJob) { writeChunk ->
-                            banner.streamToRaster(
-                                darkness = profile.darkness,
-                                blockMode = profile.blockMode,
-                                ditherMode = profile.ditherMode,
-                                tearFeedUnits = profile.tearFeedUnits,
-                                cooldownEveryLines = cooldownLines,
-                                cooldownSeconds = profile.cooldownSeconds,
-                                onCooldownPause = { sec -> delay(sec * 1000L) },
-                                driver = driver,
-                                autoCutMode = profile.autoCutMode,
-                                bitOrderOverride = profile.bitOrderOverride
-                            ) { bytes, _ -> writeChunk(bytes) }
-                        }
-                    }
-                }
-
-                if (printJob.isStarted) {
-                    printJob.complete()
-                }
             } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) {
-                    if (!printJob.isCancelled) printJob.cancel()
-                } else {
-                    if (printJob.isStarted || printJob.isQueued) {
-                        printJob.fail(t.message ?: "Print failed")
-                    }
+                if (printJob.isBlocked || printJob.isStarted || printJob.isQueued) {
+                    printJob.fail("Failed to buffer print document: ${t.message ?: "I/O error"}")
                 }
-            } finally {
-                activeJobs.remove(printJob.id)
-                bannerSource?.close()
-                pagedSource?.close()
-                tempPdf?.delete()
+                return@launch
             }
+
+            ThermalPrintJobBridge.register(
+                printJob = printJob,
+                pdfFile = tempPdf,
+                label = label,
+                targetProfileId = resolvedProfile?.id,
+                fallbackMac = fallbackMac,
+                fallbackUsbDeviceId = fallbackUsbId,
+                mediaSizeId = mediaSizeId,
+                copies = copies
+            )
+
+            val launchIntent = Intent(this@ThermalPrintService, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_FROM_PRINT_SERVICE, true)
+            }
+
+            postHandoffNotification(label, resolvedProfile?.name, launchIntent)
+            runCatching { startActivity(launchIntent) }
         }
-        activeJobs[printJob.id] = job
     }
 
-    private suspend fun streamWithProgress(
-        useUsb: Boolean,
-        usbDeviceId: Int?,
-        mac: String?,
-        profile: SavedPrinterProfile,
-        totalEstimated: Long,
-        printJob: PrintJob,
-        produceStream: suspend (writeChunk: suspend (ByteArray) -> Unit) -> Unit
-    ) {
-        var lastUiProgress = -1f
-        val progressCb: (Long, Long, Float) -> Unit = { sent, total, _ ->
-            val fraction = (sent.toFloat() / total.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-            if (fraction - lastUiProgress >= 0.02f || fraction >= 0.99f) {
-                lastUiProgress = fraction
-                serviceScope.launch {
-                    if (printJob.isStarted) {
-                        printJob.setProgress(fraction)
-                    }
+    private fun ensureNotificationChannel() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "Print Job Handoff",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Opens Thermal Banner Printer to size, scale, and send queued system print jobs"
                 }
-            }
-        }
-        if (useUsb && usbDeviceId != null) {
-            usbTransport.sendStream(
-                deviceId = usbDeviceId,
-                totalEstimatedBytes = totalEstimated,
-                pacingDelayMs = profile.pacingDelayMs,
-                onProgress = progressCb,
-                onLog = {},
-                produceStream = produceStream
-            )
-        } else if (!mac.isNullOrBlank()) {
-            btTransport.sendStream(
-                macAddress = mac,
-                transportMode = profile.transportMode,
-                totalEstimatedBytes = totalEstimated,
-                pacingDelayMs = profile.pacingDelayMs,
-                drainSeconds = profile.disconnectTimeoutSec,
-                preferredBleCharHints = profile.bleCharHints,
-                onProgress = progressCb,
-                onLog = {},
-                produceStream = produceStream
             )
         }
+    }
+
+    private fun postHandoffNotification(jobLabel: String, printerName: String?, launchIntent: Intent) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val pi = PendingIntent.getActivity(
+            this,
+            HANDOFF_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val targetNote = printerName?.let { " for $it" } ?: ""
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+            .setContentTitle("Size & Print: $jobLabel")
+            .setContentText("Tap to open Thermal Banner Printer$targetNote")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { nm.notify(HANDOFF_NOTIFICATION_ID, notification) }
+    }
+
+    private fun extractMacFromPrinterId(printerId: PrinterId?): String? {
+        val local = printerId?.localId ?: return null
+        return if (local.startsWith("bt:")) local.removePrefix("bt:") else null
+    }
+
+    private fun extractUsbFromPrinterId(printerId: PrinterId?): Int? {
+        val local = printerId?.localId ?: return null
+        return if (local.startsWith("usb:")) local.removePrefix("usb:").toIntOrNull() else null
     }
 
     private fun resolveProfileForPrinterId(printerId: PrinterId?, settings: DriverSettings): SavedPrinterProfile? {

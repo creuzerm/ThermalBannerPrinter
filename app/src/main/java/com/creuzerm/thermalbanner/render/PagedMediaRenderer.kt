@@ -28,6 +28,33 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+enum class FitMode(val displayName: String) {
+    FIT("Fit Inside"),
+    FILL("Fill & Crop")
+}
+
+internal fun buildFittedMatrix(
+    src: RectF,
+    dst: RectF,
+    fitMode: FitMode,
+    scalePercent: Int
+): Matrix {
+    val srcW = src.width().coerceAtLeast(1f)
+    val srcH = src.height().coerceAtLeast(1f)
+    val dstW = dst.width().coerceAtLeast(1f)
+    val dstH = dst.height().coerceAtLeast(1f)
+    val baseScale = when (fitMode) {
+        FitMode.FIT -> min(dstW / srcW, dstH / srcH)
+        FitMode.FILL -> max(dstW / srcW, dstH / srcH)
+    }
+    val userScale = baseScale * (scalePercent.coerceIn(25, 200) / 100f)
+    return Matrix().apply {
+        postTranslate(-src.centerX(), -src.centerY())
+        postScale(userScale, userScale)
+        postTranslate(dst.centerX(), dst.centerY())
+    }
+}
+
 data class HeadPlacement(
     val outputWidthDots: Int,
     val originX: Int
@@ -193,7 +220,9 @@ class PagedPdfSource(
     alignment: M832Protocol.LabelAlignment = M832Protocol.LabelAlignment.NATIVE_AUTO,
     horizontalOffsetMm: Float = 0f,
     sheetLengthTrimMm: Float = 0f,
-    headWidthDots: Int = M832Protocol.FULL_HEAD_WIDTH_DOTS
+    headWidthDots: Int = M832Protocol.FULL_HEAD_WIDTH_DOTS,
+    val fitMode: FitMode = FitMode.FIT,
+    val scalePercent: Int = 100
 ) : PagedSource {
 
     constructor(
@@ -282,13 +311,14 @@ class PagedPdfSource(
                 )
                 val matrix = buildPageMatrix(page.width.toFloat(), page.height.toFloat(), info, dstRect)
 
-                val clipLeft = originX.coerceIn(0, outputWidthDots)
-                val clipRight = (originX + labelWidthDots).coerceIn(0, outputWidthDots)
-                val clipBottom = min(bandHeight, pageHeightDots - startY).coerceAtLeast(0)
-                if (clipRight > clipLeft && clipBottom > 0) {
+                val clipLeft = (originX + inset).coerceIn(0, outputWidthDots)
+                val clipRight = (originX + labelWidthDots - inset).coerceIn(clipLeft, outputWidthDots)
+                val clipTop = max(0, inset - startY)
+                val clipBottom = min(bandHeight, pageHeightDots - inset - startY).coerceAtLeast(clipTop)
+                if (clipRight > clipLeft && clipBottom > clipTop) {
                     page.render(
                         bitmap,
-                        Rect(clipLeft, 0, clipRight, clipBottom),
+                        Rect(clipLeft, clipTop, clipRight, clipBottom),
                         matrix,
                         PdfRenderer.Page.RENDER_MODE_FOR_PRINT
                     )
@@ -313,9 +343,15 @@ class PagedPdfSource(
                 val info = cropInfos[safeIdx]
                 val inset = if (geometry.category == M832Protocol.MediaCategory.LABEL) 16f * scale else 0f
                 renderer.openPage(info.pdfPageIndex).use { page ->
+                    val insetI = inset.roundToInt()
                     val dstRect = RectF(inset, inset, outW - inset, outH - inset)
                     val matrix = buildPageMatrix(page.width.toFloat(), page.height.toFloat(), info, dstRect)
-                    page.render(bmp, Rect(0, 0, outW, outH), matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.render(
+                        bmp,
+                        Rect(insetI, insetI, (outW - insetI).coerceAtLeast(insetI + 1), (outH - insetI).coerceAtLeast(insetI + 1)),
+                        matrix,
+                        PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                    )
                 }
             }
         }
@@ -335,7 +371,7 @@ class PagedPdfSource(
                 info.normRight * pageW,
                 info.normBottom * pageH
             )
-            return Matrix().apply { setRectToRect(src, dstRect, Matrix.ScaleToFit.CENTER) }
+            return buildFittedMatrix(src, dstRect, fitMode, scalePercent)
         }
         val mRot = Matrix().apply {
             postRotate(90f)
@@ -347,7 +383,7 @@ class PagedPdfSource(
             pageH - info.normTop * pageH,
             info.normRight * pageW
         )
-        val mFit = Matrix().apply { setRectToRect(srcRot, dstRect, Matrix.ScaleToFit.CENTER) }
+        val mFit = buildFittedMatrix(srcRot, dstRect, fitMode, scalePercent)
         return Matrix(mRot).apply { postConcat(mFit) }
     }
 
@@ -383,7 +419,9 @@ class PagedImageSource(
     alignment: M832Protocol.LabelAlignment = M832Protocol.LabelAlignment.NATIVE_AUTO,
     horizontalOffsetMm: Float = 0f,
     sheetLengthTrimMm: Float = 0f,
-    headWidthDots: Int = M832Protocol.FULL_HEAD_WIDTH_DOTS
+    headWidthDots: Int = M832Protocol.FULL_HEAD_WIDTH_DOTS,
+    val fitMode: FitMode = FitMode.FIT,
+    val scalePercent: Int = 100
 ) : PagedSource {
 
     private val labelWidthDots = geometry.widthDots
@@ -429,12 +467,11 @@ class PagedImageSource(
             (pageHeightDots - inset - startY).toFloat()
         )
         canvas.save()
-        canvas.clipRect(
-            originX.coerceIn(0, outputWidthDots),
-            0,
-            (originX + labelWidthDots).coerceIn(0, outputWidthDots),
-            min(bandHeight, pageHeightDots - startY).coerceAtLeast(0)
-        )
+        val clipLeft = (originX + inset).coerceIn(0, outputWidthDots)
+        val clipRight = (originX + labelWidthDots - inset).coerceIn(clipLeft, outputWidthDots)
+        val clipTop = max(0, inset - startY)
+        val clipBottom = min(bandHeight, pageHeightDots - inset - startY).coerceAtLeast(clipTop)
+        canvas.clipRect(clipLeft, clipTop, clipRight, clipBottom)
         canvas.drawBitmap(sourceBitmap, buildImageMatrix(dstRect), drawPaint)
         canvas.restore()
     }
@@ -447,7 +484,10 @@ class PagedImageSource(
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
         val inset = if (geometry.category == M832Protocol.MediaCategory.LABEL) 16f * scale else 0f
+        canvas.save()
+        canvas.clipRect(inset, inset, outW - inset, outH - inset)
         canvas.drawBitmap(sourceBitmap, buildImageMatrix(RectF(inset, inset, outW - inset, outH - inset)), drawPaint)
+        canvas.restore()
         return bmp
     }
 
@@ -456,7 +496,7 @@ class PagedImageSource(
         val h = sourceBitmap.height.toFloat()
         if (!rotate90) {
             val src = RectF(cropNorm.left * w, cropNorm.top * h, cropNorm.right * w, cropNorm.bottom * h)
-            return Matrix().apply { setRectToRect(src, dstRect, Matrix.ScaleToFit.CENTER) }
+            return buildFittedMatrix(src, dstRect, fitMode, scalePercent)
         }
         val mRot = Matrix().apply {
             postRotate(90f)
@@ -468,7 +508,7 @@ class PagedImageSource(
             h - cropNorm.top * h,
             cropNorm.right * w
         )
-        val mFit = Matrix().apply { setRectToRect(srcRot, dstRect, Matrix.ScaleToFit.CENTER) }
+        val mFit = buildFittedMatrix(srcRot, dstRect, fitMode, scalePercent)
         return Matrix(mRot).apply { postConcat(mFit) }
     }
 
@@ -487,45 +527,11 @@ class PagedImageSource(
             horizontalOffsetMm: Float,
             sheetLengthTrimMm: Float,
             maxSourceDimension: Int = 4096,
-            headWidthDots: Int = M832Protocol.FULL_HEAD_WIDTH_DOTS
+            headWidthDots: Int = M832Protocol.FULL_HEAD_WIDTH_DOTS,
+            fitMode: FitMode = FitMode.FIT,
+            scalePercent: Int = 100
         ): PagedImageSource = withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                ?: throw IllegalArgumentException("Unable to open image URI: $uri")
-
-            val orientation = resolver.openInputStream(uri)?.use { stream ->
-                runCatching {
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL
-                    )
-                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-            } ?: ExifInterface.ORIENTATION_NORMAL
-
-            var sample = 1
-            val maxDim = max(bounds.outWidth, bounds.outHeight)
-            while (maxDim / sample > maxSourceDimension) sample *= 2
-
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val raw = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                ?: throw IllegalStateException("Failed to decode image: $uri")
-
-            val matrix = Matrix()
-            when (orientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            }
-            val oriented = if (!matrix.isIdentity) {
-                Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
-                    if (it !== raw) raw.recycle()
-                }
-            } else raw
+            val oriented = ImageUriDecoder.decodeOriented(resolver, uri, maxSourceDimension)
 
             PagedImageSource(
                 geometry = geometry,
@@ -535,7 +541,9 @@ class PagedImageSource(
                 alignment = alignment,
                 horizontalOffsetMm = horizontalOffsetMm,
                 sheetLengthTrimMm = sheetLengthTrimMm,
-                headWidthDots = headWidthDots
+                headWidthDots = headWidthDots,
+                fitMode = fitMode,
+                scalePercent = scalePercent
             )
         }
     }
