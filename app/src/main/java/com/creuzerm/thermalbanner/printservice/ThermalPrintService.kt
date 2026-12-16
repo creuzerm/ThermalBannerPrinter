@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import com.creuzerm.thermalbanner.MainActivity
 import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
 import com.creuzerm.thermalbanner.bluetooth.TransportMode
+import com.creuzerm.thermalbanner.data.CustomMediaPreset
 import com.creuzerm.thermalbanner.data.DriverSettings
 import com.creuzerm.thermalbanner.data.PrinterPrefs
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
@@ -46,10 +47,86 @@ import kotlin.math.roundToInt
  */
 class ThermalPrintService : PrintService() {
 
+    internal data class MediaSizeSpec(
+        val id: String,
+        val label: String,
+        val widthMils: Int,
+        val heightMils: Int,
+        val isDefault: Boolean
+    )
+
     companion object {
         const val CHANNEL_ID = "thermal_print_handoff"
         const val HANDOFF_NOTIFICATION_ID = 4202
         const val EXTRA_FROM_PRINT_SERVICE = "from_print_service"
+
+        internal fun extractMacFromLocalId(localId: String?): String? {
+            val local = localId ?: return null
+            return if (local.startsWith("bt:")) local.removePrefix("bt:") else null
+        }
+
+        internal fun extractUsbFromLocalId(localId: String?): Int? {
+            val local = localId ?: return null
+            return if (local.startsWith("usb:")) local.removePrefix("usb:").toIntOrNull() else null
+        }
+
+        internal fun buildMediaSizeSpecs(
+            profile: SavedPrinterProfile,
+            customPresets: List<CustomMediaPreset>
+        ): List<MediaSizeSpec> {
+            val dpi = profile.dpi.coerceIn(72, 600)
+            val headWidthDots = profile.headWidthDots.coerceIn(64, 4096)
+            val rollWidthDots = profile.activeRollWidthDots.coerceIn(64, maxOf(headWidthDots, profile.activeRollWidthDots))
+            val rollInches = rollWidthDots / dpi.toFloat()
+            val rollMils = (rollInches * 1000f).roundToInt().coerceIn(500, 9000)
+            val capabilities = profile.capabilities
+            val widthLabel = String.format(Locale.US, "%.2f\"", rollInches)
+
+            return buildList {
+                add(MediaSizeSpec("STD_LETTER", "Standard Page / Full Photo (8.5×11)", 8500, 11000, true))
+                add(MediaSizeSpec("STD_PHOTO_4X6", "Photo 4×6 (2:3)", 4000, 6000, false))
+                add(MediaSizeSpec("STD_SQUARE", "Square Photo (1:1)", 4000, 4000, false))
+
+                if (rollInches >= 6.0f) {
+                    add(MediaSizeSpec("BANNER_3FT", "$widthLabel × 3 ft Banner", rollMils, 36000, false))
+                    add(MediaSizeSpec("BANNER_2FT", "$widthLabel × 2 ft Banner", rollMils, 24000, false))
+                    add(MediaSizeSpec("BANNER_4FT", "$widthLabel × 4 ft Banner", rollMils, 48000, false))
+                    add(MediaSizeSpec("BANNER_6FT", "$widthLabel × 6 ft Banner", rollMils, 72000, false))
+                    add(MediaSizeSpec("BANNER_10FT", "$widthLabel × 10 ft Banner", rollMils, 120000, false))
+                    add(MediaSizeSpec("BANNER_15FT", "$widthLabel × 15 ft Banner", rollMils, 180000, false))
+                    add(MediaSizeSpec("BANNER_32FT", "$widthLabel × 32 ft Full Roll", rollMils, 384000, false))
+                } else {
+                    add(MediaSizeSpec("BANNER_1FT", "$widthLabel × 1 ft Roll", rollMils, 12000, false))
+                    add(MediaSizeSpec("BANNER_6IN", "$widthLabel × 6\" Strip", rollMils, 6000, false))
+                    add(MediaSizeSpec("BANNER_2FT", "$widthLabel × 2 ft Banner", rollMils, 24000, false))
+                    add(MediaSizeSpec("BANNER_3FT", "$widthLabel × 3 ft Banner", rollMils, 36000, false))
+                    add(MediaSizeSpec("BANNER_5FT", "$widthLabel × 5 ft Banner", rollMils, 60000, false))
+                    add(MediaSizeSpec("BANNER_10FT", "$widthLabel × 10 ft Banner", rollMils, 120000, false))
+                }
+
+                capabilities.rollWidths.drop(1).forEach { roll ->
+                    val rwMils = (roll.widthInches * 1000f).roundToInt().coerceIn(500, 9000)
+                    add(MediaSizeSpec("ROLL_${roll.id}", "${roll.displayName} × 3 ft", rwMils, 36000, false))
+                }
+
+                capabilities.paperProfiles
+                    .filter { it.category != M832Protocol.MediaCategory.BANNER && it.pageHeightDots != null }
+                    .forEach { p ->
+                        val wMils = (p.widthInches * 1000f).roundToInt().coerceIn(500, 9000)
+                        val hMils = ((p.heightInches ?: 3f) * 1000f).roundToInt().coerceIn(500, 384000)
+                        add(MediaSizeSpec("PROFILE_${p.id}", p.displayName, wMils, hMils, false))
+                    }
+
+                val headInches = headWidthDots / dpi.toFloat()
+                customPresets
+                    .filter { it.widthInches <= headInches + 0.1f }
+                    .forEach { custom ->
+                        val wMils = (custom.widthInches * 1000f).roundToInt().coerceIn(500, 9000)
+                        val hMils = (custom.heightInches * 1000f).roundToInt().coerceIn(500, 384000)
+                        add(MediaSizeSpec("CUSTOM_${custom.id}", custom.name, wMils, hMils, false))
+                    }
+            }
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -182,15 +259,11 @@ class ThermalPrintService : PrintService() {
         runCatching { nm.notify(HANDOFF_NOTIFICATION_ID, notification) }
     }
 
-    private fun extractMacFromPrinterId(printerId: PrinterId?): String? {
-        val local = printerId?.localId ?: return null
-        return if (local.startsWith("bt:")) local.removePrefix("bt:") else null
-    }
+    private fun extractMacFromPrinterId(printerId: PrinterId?): String? =
+        extractMacFromLocalId(printerId?.localId)
 
-    private fun extractUsbFromPrinterId(printerId: PrinterId?): Int? {
-        val local = printerId?.localId ?: return null
-        return if (local.startsWith("usb:")) local.removePrefix("usb:").toIntOrNull() else null
-    }
+    private fun extractUsbFromPrinterId(printerId: PrinterId?): Int? =
+        extractUsbFromLocalId(printerId?.localId)
 
     private fun resolveProfileForPrinterId(printerId: PrinterId?, settings: DriverSettings): SavedPrinterProfile? {
         val local = printerId?.localId ?: return settings.activePrinter
@@ -338,68 +411,19 @@ class ThermalPrintService : PrintService() {
         ): PrinterInfo {
             val dpi = profile.dpi.coerceIn(72, 600)
             val headWidthDots = profile.headWidthDots.coerceIn(64, 4096)
-            val rollWidthDots = profile.activeRollWidthDots.coerceIn(64, maxOf(headWidthDots, profile.activeRollWidthDots))
-            val rollInches = rollWidthDots / dpi.toFloat()
-            val rollMils = (rollInches * 1000f).roundToInt().coerceIn(500, 9000)
-            val capabilities = profile.capabilities
-
             val builder = PrinterCapabilitiesInfo.Builder(id)
                 .addResolution(PrintAttributes.Resolution("${dpi}dpi", "$dpi DPI", dpi, dpi), true)
                 .setColorModes(PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_MONOCHROME)
                 .setMinMargins(PrintAttributes.Margins(0, 0, 0, 0))
-                .addMediaSize(PrintAttributes.MediaSize("STD_LETTER", "Standard Page / Full Photo (8.5×11)", 8500, 11000), true)
-                .addMediaSize(PrintAttributes.MediaSize("STD_PHOTO_4X6", "Photo 4×6 (2:3)", 4000, 6000), false)
-                .addMediaSize(PrintAttributes.MediaSize("STD_SQUARE", "Square Photo (1:1)", 4000, 4000), false)
 
-            if (rollInches >= 6.0f) {
-                builder
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_3FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 3 ft Banner", rollMils, 36000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_2FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 2 ft Banner", rollMils, 24000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_4FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 4 ft Banner", rollMils, 48000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_6FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 6 ft Banner", rollMils, 72000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_10FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 10 ft Banner", rollMils, 120000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_15FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 15 ft Banner", rollMils, 180000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_32FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 32 ft Full Roll", rollMils, 384000), false)
-            } else {
-                builder
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_1FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 1 ft Roll", rollMils, 12000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_6IN", "${String.format(Locale.US, "%.2f\"", rollInches)} × 6\" Strip", rollMils, 6000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_2FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 2 ft Banner", rollMils, 24000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_3FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 3 ft Banner", rollMils, 36000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_5FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 5 ft Banner", rollMils, 60000), false)
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_10FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 10 ft Banner", rollMils, 120000), false)
-            }
-
-            capabilities.rollWidths.drop(1).forEach { roll ->
-                val rwMils = (roll.widthInches * 1000f).roundToInt().coerceIn(500, 9000)
+            buildMediaSizeSpecs(profile, settings.customPresets).forEach { spec ->
                 builder.addMediaSize(
-                    PrintAttributes.MediaSize("ROLL_${roll.id}", "${roll.displayName} × 3 ft", rwMils, 36000),
-                    false
+                    PrintAttributes.MediaSize(spec.id, spec.label, spec.widthMils, spec.heightMils),
+                    spec.isDefault
                 )
             }
 
-            capabilities.paperProfiles
-                .filter { it.category != M832Protocol.MediaCategory.BANNER && it.pageHeightDots != null }
-                .forEach { p ->
-                    val wMils = (p.widthInches * 1000f).roundToInt().coerceIn(500, 9000)
-                    val hMils = ((p.heightInches ?: 3f) * 1000f).roundToInt().coerceIn(500, 384000)
-                    builder.addMediaSize(
-                        PrintAttributes.MediaSize("PROFILE_${p.id}", p.displayName, wMils, hMils),
-                        false
-                    )
-                }
-
             val headInches = headWidthDots / dpi.toFloat()
-            settings.customPresets
-                .filter { it.widthInches <= headInches + 0.1f }
-                .forEach { custom ->
-                    val wMils = (custom.widthInches * 1000f).roundToInt().coerceIn(500, 9000)
-                    val hMils = (custom.heightInches * 1000f).roundToInt().coerceIn(500, 384000)
-                    builder.addMediaSize(
-                        PrintAttributes.MediaSize("CUSTOM_${custom.id}", custom.name, wMils, hMils),
-                        false
-                    )
-                }
 
             val desc = "${profile.protocolFamily.displayName} • $dpi DPI • ${String.format(Locale.US, "%.2f\"", headInches)}"
             return PrinterInfo.Builder(id, profile.name, status)

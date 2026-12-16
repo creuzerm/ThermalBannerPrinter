@@ -38,8 +38,36 @@ jobs:
           name: unit-test-results
           path: app/build/test-results/testDebugUnitTest/
 
+      - name: Run Android Lint
+        run: ./gradlew lintDebug
+
+      - name: Upload Lint report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-results-debug
+          path: app/build/reports/lint-results-debug.html
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug
+
+      - name: Verify APK offline privacy & manifest contracts
+        shell: bash
+        run: |
+          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 -type f | sort -V | tail -n 1)
+          test -n "$AAPT2"
+          PERMS=$("$AAPT2" dump permissions app/build/outputs/apk/debug/app-debug.apk)
+          echo "$PERMS"
+          if echo "$PERMS" | grep -q "android.permission.INTERNET"; then
+            echo "ERROR: APK must not declare INTERNET permission"
+            exit 1
+          fi
+          MANIFEST=$("$AAPT2" dump xmltree app/build/outputs/apk/debug/app-debug.apk --file AndroidManifest.xml)
+          echo "$MANIFEST" | grep -q "android.permission.BIND_PRINT_SERVICE"
+          echo "$MANIFEST" | grep -q "android.intent.action.SEND"
+
+      - name: Verify Release APK build
+        run: ./gradlew assembleRelease
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

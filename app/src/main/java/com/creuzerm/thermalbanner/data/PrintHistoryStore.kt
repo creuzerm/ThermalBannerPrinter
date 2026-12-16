@@ -22,30 +22,11 @@ data class PrintHistoryEntry(
 class PrintHistoryStore(context: Context) {
     private val prefs = context.getSharedPreferences("thermal_print_history", Context.MODE_PRIVATE)
 
-    fun load(): List<PrintHistoryEntry> {
-        val raw = prefs.getString("entries_json", null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    add(
-                        PrintHistoryEntry(
-                            id = o.getString("id"),
-                            timestampMs = o.getLong("timestampMs"),
-                            title = o.getString("title"),
-                            summary = o.getString("summary"),
-                            kind = PrintJobKind.valueOf(o.getString("kind")),
-                            payloadJson = o.getString("payloadJson")
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
+    fun load(): List<PrintHistoryEntry> =
+        entriesFromJson(prefs.getString("entries_json", null))
 
     fun record(entry: PrintHistoryEntry): List<PrintHistoryEntry> {
-        val updated = (listOf(entry) + load().filterNot { it.id == entry.id }).take(10)
+        val updated = mergeEntry(load(), entry)
         save(updated)
         return updated
     }
@@ -55,19 +36,54 @@ class PrintHistoryStore(context: Context) {
     }
 
     private fun save(entries: List<PrintHistoryEntry>) {
-        val arr = JSONArray()
-        for (e in entries) {
-            arr.put(
-                JSONObject().apply {
-                    put("id", e.id)
-                    put("timestampMs", e.timestampMs)
-                    put("title", e.title)
-                    put("summary", e.summary)
-                    put("kind", e.kind.name)
-                    put("payloadJson", e.payloadJson)
-                }
-            )
+        prefs.edit().putString("entries_json", entriesToJson(entries)).apply()
+    }
+
+    companion object {
+        fun mergeEntry(
+            existing: List<PrintHistoryEntry>,
+            entry: PrintHistoryEntry,
+            maxEntries: Int = 10
+        ): List<PrintHistoryEntry> =
+            (listOf(entry) + existing.filterNot { it.id == entry.id }).take(maxEntries)
+
+        fun entriesToJson(entries: List<PrintHistoryEntry>): String {
+            val arr = JSONArray()
+            for (e in entries) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", e.id)
+                        put("timestampMs", e.timestampMs)
+                        put("title", e.title)
+                        put("summary", e.summary)
+                        put("kind", e.kind.name)
+                        put("payloadJson", e.payloadJson)
+                    }
+                )
+            }
+            return arr.toString()
         }
-        prefs.edit().putString("entries_json", arr.toString()).apply()
+
+        fun entriesFromJson(raw: String?): List<PrintHistoryEntry> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            PrintHistoryEntry(
+                                id = o.getString("id"),
+                                timestampMs = o.getLong("timestampMs"),
+                                title = o.getString("title"),
+                                summary = o.getString("summary"),
+                                kind = PrintJobKind.valueOf(o.getString("kind")),
+                                payloadJson = o.getString("payloadJson")
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
     }
 }

@@ -3,7 +3,7 @@
 
 ## Positioning & Brand-Free Defaults
 - Generic multi-printer thermal print driver (`PrintService` + utility app, `com.creuzerm.thermalbanner`).
-- Keep vendor/brand trademarks out of shipped Quick-Add templates (`DriverRegistry`), `ProtocolFamily` display labels, UI badges, and default printer lists; restrict compatibility notes to `README.md` and internal Bluetooth/USB detection tables (enforced by `TransportAndProfileTddTest`).
+- Keep vendor/brand trademarks out of shipped Quick-Add templates (`DriverRegistry`), `ProtocolFamily` display labels, UI badges, and default printer lists; restrict compatibility notes to `README.md`, `docs/` driver specs, and internal Bluetooth/USB detection tables (enforced by `TransportAndProfileTddTest`).
 - Ship zero pre-populated personal printers in default app state.
 
 ## System `PrintService` Handoff & Main-Thread Rule

@@ -85,6 +85,17 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease -PversionName="${{ env.VERSION_NAME }}" -PversionCode="${{ env.VERSION_CODE }}"
 
+      - name: Verify Release APK signature & offline privacy
+        shell: bash
+        run: |
+          BUILD_TOOLS=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          test -n "$BUILD_TOOLS"
+          "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+          if "$BUILD_TOOLS/aapt2" dump permissions app/build/outputs/apk/release/app-release.apk | grep -q "android.permission.INTERNET"; then
+            echo "ERROR: Release APK must not declare INTERNET permission"
+            exit 1
+          fi
+
       - name: Prepare Obtainium release assets & SHA-256
         shell: bash
         run: |
