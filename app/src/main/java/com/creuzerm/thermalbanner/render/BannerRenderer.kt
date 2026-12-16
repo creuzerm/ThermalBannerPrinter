@@ -14,6 +14,7 @@ import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.creuzerm.thermalbanner.data.CropPreset
 import com.creuzerm.thermalbanner.protocol.AutoCutMode
 import com.creuzerm.thermalbanner.protocol.BitOrder
 import com.creuzerm.thermalbanner.protocol.M832Protocol
@@ -352,7 +353,7 @@ class TextBannerSource(
 
 /**
  * Renders any image URI onto the thermal roll, optionally auto-rotating landscape images 90 degrees
- * and optionally splitting across [verticalTiles] strips (1..3) for Mega-Banners.
+ * and optionally splitting across [verticalTiles] strips (1..4) for Poster / Mega-Banners.
  */
 class ImageBannerSource(
     override val widthDots: Int,
@@ -365,7 +366,7 @@ class ImageBannerSource(
     scalePercent: Int = 100
 ) : BandSource {
 
-    private val tiles: Int = verticalTiles.coerceIn(1, 3)
+    private val tiles: Int = verticalTiles.coerceIn(1, 4)
     private val activeTile: Int = tileIndex.coerceIn(0, tiles - 1)
     private val virtualCrossWidth: Int = widthDots * tiles
     private val rotate90: Boolean = autoRotateLandscape && sourceBitmap.width > sourceBitmap.height
@@ -429,6 +430,7 @@ class ImageBannerSource(
                 m.postScale(sx, contentScale, outW / 2f, outH / 2f)
             }
             canvas.drawBitmap(sourceBitmap, m, drawPaint)
+            drawPosterSeamGuides(canvas, outW, outH, tiles, horizontalSeams = true)
             return bmp
         } else {
             val aspect = totalHeightDots.toFloat() / virtualCrossWidth.toFloat()
@@ -445,6 +447,7 @@ class ImageBannerSource(
                 m.postScale(contentScale, sy, outW / 2f, outH / 2f)
             }
             canvas.drawBitmap(sourceBitmap, m, drawPaint)
+            drawPosterSeamGuides(canvas, outW, outH, tiles, horizontalSeams = false)
             return bmp
         }
     }
@@ -466,16 +469,35 @@ class ImageBannerSource(
             tileIndex: Int = 0,
             maxSourceDimension: Int = 4096,
             dpi: Int = M832Protocol.DPI,
-            scalePercent: Int = 100
+            scalePercent: Int = 100,
+            cropPreset: CropPreset = CropPreset.FULL_PAGE,
+            manualCrop: ManualCropRect = ManualCropRect()
         ): ImageBannerSource = withContext(Dispatchers.IO) {
             val decoded = ImageUriDecoder.decodeRawAndOrientation(resolver, uri, maxSourceDimension)
             val orientation = decoded.orientation
             val raw = decoded.bitmap
 
             val oriented = applyExifOrientation(raw, orientation)
+            val crop = resolveStaticCrop(
+                preset = cropPreset,
+                manualLeft = manualCrop.left,
+                manualTop = manualCrop.top,
+                manualRight = manualCrop.right,
+                manualBottom = manualCrop.bottom
+            ) ?: findBitmapContentBoundsNorm(oriented).let { r ->
+                NormalizedCrop(r.left, r.top, r.right, r.bottom)
+            }
+            val croppedBitmap = if (!crop.isFull) {
+                val rect = computeCroppedPixelRect(oriented.width, oriented.height, crop)
+                Bitmap.createBitmap(oriented, rect.x, rect.y, rect.width, rect.height).also {
+                    if (it !== oriented) oriented.recycle()
+                }
+            } else {
+                oriented
+            }
             ImageBannerSource(
                 widthDots = widthDots,
-                sourceBitmap = oriented,
+                sourceBitmap = croppedBitmap,
                 autoRotateLandscape = autoRotateLandscape,
                 targetLengthFeet = targetLengthFeet,
                 verticalTiles = verticalTiles,
@@ -503,7 +525,8 @@ class ImageBannerSource(
 }
 
 /**
- * Streaming PDF renderer that prints multi-page PDFs seamlessly across the continuous roll.
+ * Streaming PDF renderer that prints multi-page PDFs across the continuous roll
+ * or tiled edge-to-edge across [verticalTiles] poster strips (1..4), with optional cropping.
  */
 class PdfBannerSource(
     override val widthDots: Int,
@@ -512,12 +535,20 @@ class PdfBannerSource(
     val autoRotateLandscapePages: Boolean = false,
     override val dpi: Int = M832Protocol.DPI,
     targetLengthFeet: Float? = null,
-    scalePercent: Int = 100
+    scalePercent: Int = 100,
+    verticalTiles: Int = 1,
+    tileIndex: Int = 0,
+    val cropPreset: CropPreset = CropPreset.FULL_PAGE,
+    manualCrop: ManualCropRect = ManualCropRect()
 ) : BandSource {
 
     private data class PageLayout(
         val pageIndex: Int,
         val rotate90: Boolean,
+        val cropLeftPx: Float,
+        val cropTopPx: Float,
+        val cropWidthPx: Float,
+        val cropHeightPx: Float,
         val fullScaledHeightPx: Int,
         val srcCropTopPx: Int,
         val destTopY: Int,
@@ -526,6 +557,9 @@ class PdfBannerSource(
 
     private val lock = Any()
     private val renderer = PdfRenderer(pfd)
+    private val tiles: Int = verticalTiles.coerceIn(1, 4)
+    private val activeTile: Int = tileIndex.coerceIn(0, tiles - 1)
+    private val virtualCrossWidth: Int = widthDots * tiles
     private val contentScale: Float = scalePercent.coerceIn(25, 200) / 100f
     private val hasExplicitLength: Boolean = targetLengthFeet != null
     private val layouts: List<PageLayout>
@@ -536,24 +570,38 @@ class PdfBannerSource(
         val rawLayouts = mutableListOf<PageLayout>()
         var cursorY = 0
         val count = renderer.pageCount
+        val staticCrop = resolveStaticCrop(
+            preset = cropPreset,
+            manualLeft = manualCrop.left,
+            manualTop = manualCrop.top,
+            manualRight = manualCrop.right,
+            manualBottom = manualCrop.bottom
+        )
         for (i in 0 until count) {
             renderer.openPage(i).use { page ->
                 val rotate = autoRotateLandscapePages && page.width > page.height
                 val logicalW = if (rotate) page.height else page.width
                 val logicalH = if (rotate) page.width else page.height
-                val fullScaledH = ((logicalH.toDouble() / logicalW.toDouble()) * widthDots.toDouble())
+                val cropNorm = staticCrop ?: detectContentBounds2D(page, rotate)
+
+                val cropLeftPx = cropNorm.left * logicalW
+                val cropTopPx = cropNorm.top * logicalH
+                val cropWidthPx = ((cropNorm.right - cropNorm.left) * logicalW).coerceAtLeast(1f)
+                val cropHeightPx = ((cropNorm.bottom - cropNorm.top) * logicalH).coerceAtLeast(1f)
+
+                val fullScaledH = ((cropHeightPx.toDouble() / cropWidthPx.toDouble()) * virtualCrossWidth.toDouble())
                     .roundToInt()
                     .coerceAtLeast(1)
 
                 var cropTop = 0
                 var destH = fullScaledH
 
-                if (seamlessStitch && count > 1) {
-                    val (trimTopNorm, trimBottomNorm) = detectContentVerticalBounds(page, rotate)
-                    if (trimBottomNorm > trimTopNorm) {
+                if (seamlessStitch && count > 1 && cropPreset == CropPreset.FULL_PAGE) {
+                    val trimBounds = detectContentBounds2D(page, rotate)
+                    if (trimBounds.bottom > trimBounds.top) {
                         val pad = (0.12f * dpi).roundToInt()
-                        val rawTop = (trimTopNorm * fullScaledH).roundToInt()
-                        val rawBottom = (trimBottomNorm * fullScaledH).roundToInt()
+                        val rawTop = (trimBounds.top * fullScaledH).roundToInt()
+                        val rawBottom = (trimBounds.bottom * fullScaledH).roundToInt()
                         cropTop = (rawTop - pad).coerceAtLeast(0)
                         val cropBottom = (rawBottom + pad).coerceAtMost(fullScaledH)
                         destH = (cropBottom - cropTop).coerceAtLeast(32)
@@ -564,6 +612,10 @@ class PdfBannerSource(
                     PageLayout(
                         pageIndex = i,
                         rotate90 = rotate,
+                        cropLeftPx = cropLeftPx,
+                        cropTopPx = cropTopPx,
+                        cropWidthPx = cropWidthPx,
+                        cropHeightPx = cropHeightPx,
                         fullScaledHeightPx = fullScaledH,
                         srcCropTopPx = cropTop,
                         destTopY = cursorY,
@@ -615,15 +667,14 @@ class PdfBannerSource(
 
             val bandEnd = startY + bandHeight
             val drawYScaleFactor = if (!hasExplicitLength && contentScale < 1f) 1f else contentScale
+            val pageOriginX = -(activeTile * widthDots).toFloat()
             for (layout in layouts) {
                 val pageEnd = layout.destTopY + layout.destHeightPx
                 if (pageEnd <= startY || layout.destTopY >= bandEnd) continue
 
                 renderer.openPage(layout.pageIndex).use { page ->
-                    val logicalW = if (layout.rotate90) page.height else page.width
-                    val logicalH = if (layout.rotate90) page.width else page.height
-                    val baseScaleX = widthDots.toFloat() / logicalW.toFloat()
-                    val baseScaleY = layout.fullScaledHeightPx.toFloat() / logicalH.toFloat()
+                    val baseScaleX = virtualCrossWidth.toFloat() / layout.cropWidthPx
+                    val baseScaleY = layout.fullScaledHeightPx.toFloat() / layout.cropHeightPx
                     val pageOriginY = (layout.destTopY - startY - layout.srcCropTopPx).toFloat()
 
                     val matrix = Matrix()
@@ -631,10 +682,11 @@ class PdfBannerSource(
                         matrix.postRotate(90f)
                         matrix.postTranslate(page.height.toFloat(), 0f)
                     }
+                    matrix.postTranslate(-layout.cropLeftPx, -layout.cropTopPx)
                     matrix.postScale(baseScaleX, baseScaleY)
-                    matrix.postTranslate(0f, pageOriginY)
+                    matrix.postTranslate(pageOriginX, pageOriginY)
                     if (contentScale != 1f || drawYScaleFactor != 1f) {
-                        val cx = widthDots / 2f
+                        val cx = (virtualCrossWidth / 2f) - (activeTile * widthDots)
                         val cy = (layout.destTopY - startY) + layout.destHeightPx / 2f
                         matrix.postScale(contentScale, drawYScaleFactor, cx, cy)
                     }
@@ -651,8 +703,8 @@ class PdfBannerSource(
     }
 
     override fun renderPreview(maxLongEdgePx: Int): Bitmap {
-        val previewW = min(widthDots, 600)
-        val scale = previewW.toFloat() / widthDots.toFloat()
+        val previewW = min(virtualCrossWidth, 720)
+        val scale = previewW.toFloat() / virtualCrossWidth.toFloat()
         val previewH = (totalHeightDots * scale).roundToInt().coerceIn(80, maxLongEdgePx)
         val bmp = Bitmap.createBitmap(previewW, previewH, Bitmap.Config.ARGB_8888)
         synchronized(lock) {
@@ -663,10 +715,8 @@ class PdfBannerSource(
 
             for (layout in layouts) {
                 renderer.openPage(layout.pageIndex).use { page ->
-                    val logicalW = if (layout.rotate90) page.height else page.width
-                    val logicalH = if (layout.rotate90) page.width else page.height
-                    val pScaleX = previewW.toFloat() / logicalW.toFloat()
-                    val pScaleY = (layout.fullScaledHeightPx * actualScaleY) / logicalH.toFloat()
+                    val pScaleX = previewW.toFloat() / layout.cropWidthPx
+                    val pScaleY = (layout.fullScaledHeightPx * actualScaleY) / layout.cropHeightPx
                     val originY = (layout.destTopY - layout.srcCropTopPx) * actualScaleY
 
                     val matrix = Matrix()
@@ -674,6 +724,7 @@ class PdfBannerSource(
                         matrix.postRotate(90f)
                         matrix.postTranslate(page.height.toFloat(), 0f)
                     }
+                    matrix.postTranslate(-layout.cropLeftPx, -layout.cropTopPx)
                     matrix.postScale(pScaleX, pScaleY)
                     matrix.postTranslate(0f, originY)
                     if (contentScale != 1f || drawYScaleFactor != 1f) {
@@ -695,6 +746,7 @@ class PdfBannerSource(
                     }
                 }
             }
+            drawPosterSeamGuides(canvas, previewW, previewH, tiles, horizontalSeams = false)
         }
         return bmp
     }
@@ -706,7 +758,7 @@ class PdfBannerSource(
         }
     }
 
-    private fun detectContentVerticalBounds(page: PdfRenderer.Page, rotate90: Boolean): Pair<Float, Float> {
+    private fun detectContentBounds2D(page: PdfRenderer.Page, rotate90: Boolean): NormalizedCrop {
         val logicalW = if (rotate90) page.height else page.width
         val logicalH = if (rotate90) page.width else page.height
         val thumbW = 200
@@ -723,25 +775,59 @@ class PdfBannerSource(
             page.render(thumb, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
             val row = IntArray(thumbW)
-            var top = -1
-            var bottom = -1
+            var minX = thumbW
+            var maxX = -1
+            var minY = thumbH
+            var maxY = -1
             for (y in 0 until thumbH) {
                 thumb.getPixels(row, 0, thumbW, 0, y, thumbW, 1)
-                var hasInk = false
-                for (px in row) {
-                    if (M832Protocol.argbToLuma(px) < 248) {
-                        hasInk = true
-                        break
+                for (x in 0 until thumbW) {
+                    if (M832Protocol.argbToLuma(row[x]) < 248) {
+                        if (x < minX) minX = x
+                        if (x > maxX) maxX = x
+                        if (y < minY) minY = y
+                        if (y > maxY) maxY = y
                     }
                 }
-                if (hasInk) {
-                    if (top == -1) top = y
-                    bottom = y
-                }
             }
-            if (top == -1) 0f to 1f else (top.toFloat() / thumbH) to ((bottom + 1).toFloat() / thumbH)
+            if (maxX < minX || maxY < minY) {
+                NormalizedCrop(0f, 0f, 1f, 1f)
+            } else {
+                val pad = 0.02f
+                val left = (minX.toFloat() / thumbW - pad).coerceIn(0f, 0.9f)
+                val top = (minY.toFloat() / thumbH - pad).coerceIn(0f, 0.9f)
+                val right = ((maxX + 1).toFloat() / thumbW + pad).coerceIn(left + 0.05f, 1f)
+                val bottom = ((maxY + 1).toFloat() / thumbH + pad).coerceIn(top + 0.05f, 1f)
+                NormalizedCrop(left, top, right, bottom)
+            }
         } finally {
             thumb.recycle()
+        }
+    }
+}
+
+private fun drawPosterSeamGuides(
+    canvas: Canvas,
+    width: Int,
+    height: Int,
+    tiles: Int,
+    horizontalSeams: Boolean
+) {
+    if (tiles <= 1) return
+    val seamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(190, 20, 96, 168)
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+        pathEffect = DashPathEffect(floatArrayOf(14f, 10f), 0f)
+    }
+    for (i in 1 until tiles) {
+        val frac = i.toFloat() / tiles.toFloat()
+        if (horizontalSeams) {
+            val y = height * frac
+            canvas.drawLine(0f, y, width.toFloat(), y, seamPaint)
+        } else {
+            val x = width * frac
+            canvas.drawLine(x, 0f, x, height.toFloat(), seamPaint)
         }
     }
 }

@@ -45,6 +45,7 @@ import com.creuzerm.thermalbanner.render.PdfBannerSource
 import com.creuzerm.thermalbanner.render.TextBannerConfig
 import com.creuzerm.thermalbanner.render.TextBannerSource
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
+import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
 import com.creuzerm.thermalbanner.render.streamToRaster
@@ -166,7 +167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         MainUiState(
             settings = initialSettings,
             mediaState = MediaSelectionState(
-                cropPreset = initialSettings.cropMode,
+                cropPreset = CropPreset.FULL_PAGE,
                 crispBarcodeThreshold = initialSettings.crispBarcodeMode
             ),
             history = historyStore.load()
@@ -706,10 +707,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             selectedProfileId = match.id,
                             selectedProfile = legacy ?: cur.selectedProfile,
                             selectedCustomPresetId = null,
+                            cropPreset = if (match.category == M832Protocol.MediaCategory.LABEL) settings.cropMode else CropPreset.FULL_PAGE,
+                            manualCrop = ManualCropRect(),
+                            verticalTiles = 1,
+                            printAllTiles = true,
+                            tileIndex = 0,
                             fitMode = FitMode.FIT,
                             scalePercent = 100
                         )
-                    } else cur.copy(printMode = M832Protocol.MediaCategory.BANNER, autoLength = true, scalePercent = 100)
+                    } else {
+                        cur.copy(
+                            printMode = M832Protocol.MediaCategory.BANNER,
+                            autoLength = true,
+                            cropPreset = CropPreset.FULL_PAGE,
+                            manualCrop = ManualCropRect(),
+                            verticalTiles = 1,
+                            printAllTiles = true,
+                            tileIndex = 0,
+                            fitMode = FitMode.FIT,
+                            scalePercent = 100
+                        )
+                    }
                 }
                 is ParsedSystemMediaSize.CustomPresetId -> {
                     val custom = settings.customPresets.firstOrNull { it.id == parsedSize.presetId }
@@ -717,24 +735,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         cur.copy(
                             printMode = custom.category,
                             selectedCustomPresetId = custom.id,
+                            cropPreset = if (custom.category == M832Protocol.MediaCategory.LABEL) settings.cropMode else CropPreset.FULL_PAGE,
+                            manualCrop = ManualCropRect(),
+                            verticalTiles = 1,
+                            printAllTiles = true,
+                            tileIndex = 0,
                             fitMode = FitMode.FIT,
                             scalePercent = 100
                         )
-                    } else cur.copy(printMode = M832Protocol.MediaCategory.BANNER, autoLength = true, scalePercent = 100)
+                    } else {
+                        cur.copy(
+                            printMode = M832Protocol.MediaCategory.BANNER,
+                            autoLength = true,
+                            cropPreset = CropPreset.FULL_PAGE,
+                            manualCrop = ManualCropRect(),
+                            verticalTiles = 1,
+                            printAllTiles = true,
+                            tileIndex = 0,
+                            fitMode = FitMode.FIT,
+                            scalePercent = 100
+                        )
+                    }
                 }
                 is ParsedSystemMediaSize.BannerLengthFeet -> {
                     cur.copy(
                         printMode = M832Protocol.MediaCategory.BANNER,
                         autoLength = true,
                         fixedLengthFeet = clampBannerLengthFeet(parsedSize.feet),
+                        cropPreset = CropPreset.FULL_PAGE,
+                        manualCrop = ManualCropRect(),
+                        verticalTiles = 1,
+                        printAllTiles = true,
+                        tileIndex = 0,
                         fitMode = FitMode.FIT,
                         scalePercent = 100
                     )
                 }
-                is ParsedSystemMediaSize.RollWidth, null -> {
+                is ParsedSystemMediaSize.StandardPage,
+                is ParsedSystemMediaSize.RollWidth,
+                null -> {
                     cur.copy(
                         printMode = M832Protocol.MediaCategory.BANNER,
                         autoLength = true,
+                        cropPreset = CropPreset.FULL_PAGE,
+                        manualCrop = ManualCropRect(),
+                        verticalTiles = 1,
+                        printAllTiles = true,
+                        tileIndex = 0,
                         fitMode = FitMode.FIT,
                         scalePercent = 100
                     )
@@ -762,11 +809,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val isPdf = mimeType?.contains("pdf", ignoreCase = true) == true ||
             uri.toString().endsWith(".pdf", ignoreCase = true)
         _uiState.update { state ->
+            val resetCrop = if (state.mediaState.printMode == M832Protocol.MediaCategory.LABEL) {
+                state.settings.cropMode
+            } else {
+                CropPreset.FULL_PAGE
+            }
             state.copy(
                 mediaState = state.mediaState.copy(
                     uri = uri,
                     isPdf = isPdf,
                     displayName = displayName,
+                    cropPreset = resetCrop,
+                    manualCrop = ManualCropRect(),
+                    verticalTiles = 1,
+                    printAllTiles = true,
+                    tileIndex = 0,
                     previewPageIndex = 0,
                     error = null
                 )
@@ -786,12 +843,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 M832Protocol.MediaCategory.FANFOLD -> if (curProfile.category == mode) curProfile else M832Protocol.PaperProfile.FANFOLD_LETTER
                 M832Protocol.MediaCategory.LABEL -> if (curProfile.category == mode) curProfile else M832Protocol.PaperProfile.LABEL_4X6
             }
+            val nextCrop = if (mode == M832Protocol.MediaCategory.LABEL) state.settings.cropMode else CropPreset.FULL_PAGE
             state.copy(
                 mediaState = state.mediaState.copy(
                     printMode = mode,
                     selectedProfile = nextProfile,
                     selectedProfileId = nextProfileId,
                     selectedCustomPresetId = null,
+                    cropPreset = nextCrop,
+                    manualCrop = ManualCropRect(),
                     previewPageIndex = 0
                 )
             )
@@ -1095,7 +1155,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 autoRotateLandscapePages = media.autoRotateLandscape,
                 dpi = dpi,
                 targetLengthFeet = if (media.autoLength) null else media.fixedLengthFeet,
-                scalePercent = media.scalePercent
+                scalePercent = media.scalePercent,
+                verticalTiles = media.verticalTiles,
+                tileIndex = tileIdx,
+                cropPreset = media.cropPreset,
+                manualCrop = media.manualCrop
             )
         } else {
             ImageBannerSource.fromUri(
@@ -1107,7 +1171,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 verticalTiles = media.verticalTiles,
                 tileIndex = tileIdx,
                 dpi = dpi,
-                scalePercent = media.scalePercent
+                scalePercent = media.scalePercent,
+                cropPreset = media.cropPreset,
+                manualCrop = media.manualCrop
             )
         }
     }
@@ -1123,7 +1189,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val alignment = if (isLabel) settings.effectiveLabelAlignment else M832Protocol.LabelAlignment.NATIVE_AUTO
         val offsetMm = if (isLabel) settings.effectiveLabelHorizontalOffsetMm else 0f
         val trimMm = if (!isLabel) settings.effectiveFanFoldLengthTrimMm else 0f
-        val effectiveCrop = if (isLabel) media.cropPreset else CropPreset.FULL_PAGE
+        val effectiveCrop = media.cropPreset
         val headDots = settings.effectiveHeadWidthDots
 
         return if (media.isPdf) {
@@ -1262,13 +1328,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.toString()
             )
             val linkedJobId = state.stagedPrintJob?.jobId
-            val tileIndices = if (!media.isPdf && media.verticalTiles > 1 && media.printAllTiles) {
-                (0 until media.verticalTiles).toList()
-            } else {
-                listOf(media.tileIndex.coerceIn(0, media.verticalTiles - 1))
+            val tileIndices = computeTileIndices(
+                verticalTiles = media.verticalTiles,
+                printAllTiles = media.printAllTiles,
+                tileIndex = media.tileIndex,
+                maxTiles = 4
+            )
+            val jobLabel = when {
+                media.verticalTiles > 1 -> "Poster (${tileIndices.size} strip${if (tileIndices.size == 1) "" else "s"})"
+                media.isPdf -> "PDF Banner"
+                else -> "Image Banner"
             }
             launchTiledBannerPrintJob(
-                jobLabel = if (media.isPdf) "PDF Banner" else "Image Banner",
+                jobLabel = jobLabel,
                 adjustments = media.adjustments,
                 tileIndices = tileIndices,
                 linkedStagedJobId = linkedJobId

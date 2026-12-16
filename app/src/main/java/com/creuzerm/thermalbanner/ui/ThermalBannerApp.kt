@@ -111,6 +111,7 @@ import com.creuzerm.thermalbanner.render.BannerFont
 import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.FitMode
 import com.creuzerm.thermalbanner.render.LabelTemplate
+import com.creuzerm.thermalbanner.render.ManualCropRect
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
 import java.util.Locale
@@ -732,7 +733,7 @@ private fun MediaBannerTab(
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        "Adjust paper mode, length, scale, or printer below, then tap Print.",
+                        "Adjust mode, crop area, poster strips, length, scale, or printer below — or Share from Photos for 100% uncropped panoramas.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedButton(
@@ -1004,28 +1005,72 @@ private fun MediaBannerTab(
                 )
             }
 
-            if (media.printMode == M832Protocol.MediaCategory.LABEL) {
-                Text("Carrier PDF / Label Crop Preset", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CropPreset.entries.forEach { cp ->
-                        FilterChip(
-                            selected = media.cropPreset == cp,
-                            onClick = { onUpdateMedia { it.copy(cropPreset = cp) } },
-                            label = { Text(cp.displayName) }
+            Text(
+                if (media.printMode == M832Protocol.MediaCategory.LABEL) "Label Crop / Print Area" else "Crop / Print Area",
+                style = MaterialTheme.typography.labelLarge
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CropPreset.entries.forEach { cp ->
+                    FilterChip(
+                        selected = media.cropPreset == cp,
+                        onClick = { onUpdateMedia { it.copy(cropPreset = cp) } },
+                        label = { Text(cp.displayName) }
+                    )
+                }
+            }
+            if (media.cropPreset == CropPreset.MANUAL) {
+                val mc = media.manualCrop
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Left ${(mc.left * 100).toInt()}%, Top ${(mc.top * 100).toInt()}%, Right ${(mc.right * 100).toInt()}%, Bottom ${(mc.bottom * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
                         )
+                        TextButton(
+                            onClick = {
+                                onUpdateMedia {
+                                    it.copy(cropPreset = CropPreset.FULL_PAGE, manualCrop = ManualCropRect())
+                                }
+                            }
+                        ) { Text("Reset Full Image") }
                     }
+                    Slider(
+                        value = mc.left.coerceIn(0f, 0.95f),
+                        onValueChange = { v ->
+                            onUpdateMedia { it.copy(manualCrop = mc.copy(left = v.coerceAtMost(mc.right - 0.05f))) }
+                        },
+                        valueRange = 0f..0.95f
+                    )
+                    Slider(
+                        value = mc.top.coerceIn(0f, 0.95f),
+                        onValueChange = { v ->
+                            onUpdateMedia { it.copy(manualCrop = mc.copy(top = v.coerceAtMost(mc.bottom - 0.05f))) }
+                        },
+                        valueRange = 0f..0.95f
+                    )
+                    Slider(
+                        value = mc.right.coerceIn(0.05f, 1f),
+                        onValueChange = { v ->
+                            onUpdateMedia { it.copy(manualCrop = mc.copy(right = v.coerceAtLeast(mc.left + 0.05f))) }
+                        },
+                        valueRange = 0.05f..1f
+                    )
+                    Slider(
+                        value = mc.bottom.coerceIn(0.05f, 1f),
+                        onValueChange = { v ->
+                            onUpdateMedia { it.copy(manualCrop = mc.copy(bottom = v.coerceAtLeast(mc.top + 0.05f))) }
+                        },
+                        valueRange = 0.05f..1f
+                    )
                 }
-                if (media.cropPreset == CropPreset.MANUAL) {
-                    val mc = media.manualCrop
-                    Column {
-                        Text("Manual Crop Box (Left ${(mc.left * 100).toInt()}%, Top ${(mc.top * 100).toInt()}%, Right ${(mc.right * 100).toInt()}%, Bottom ${(mc.bottom * 100).toInt()}%)", style = MaterialTheme.typography.bodySmall)
-                        Slider(value = mc.left, onValueChange = { v -> onUpdateMedia { it.copy(manualCrop = mc.copy(left = v)) } }, valueRange = 0f..0.85f)
-                        Slider(value = mc.top, onValueChange = { v -> onUpdateMedia { it.copy(manualCrop = mc.copy(top = v)) } }, valueRange = 0f..0.85f)
-                        Slider(value = mc.right, onValueChange = { v -> onUpdateMedia { it.copy(manualCrop = mc.copy(right = v)) } }, valueRange = 0.15f..1f)
-                        Slider(value = mc.bottom, onValueChange = { v -> onUpdateMedia { it.copy(manualCrop = mc.copy(bottom = v)) } }, valueRange = 0.15f..1f)
-                    }
-                }
+            }
 
+            if (media.printMode == M832Protocol.MediaCategory.LABEL) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1115,35 +1160,30 @@ private fun MediaBannerTab(
                     )
                 }
 
-                if (!media.isPdf) {
-                    Text("Mega-Banner Height (Tape Strips Edge-to-Edge)", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
-                            2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
-                            3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
-                        ).forEach { (tiles, label) ->
-                            FilterChip(
-                                selected = media.verticalTiles == tiles,
-                                onClick = { onUpdateMedia { it.copy(verticalTiles = tiles, tileIndex = 0) } },
-                                label = { Text(label) }
-                            )
-                        }
+                Text("Poster / Mega-Banner Stitching (Tape Strips Edge-to-Edge)", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (1..4).forEach { tiles ->
+                        val label = "$tiles× (${String.format(Locale.US, "%.1f\"", rollWInches * tiles)})"
+                        FilterChip(
+                            selected = media.verticalTiles == tiles,
+                            onClick = { onUpdateMedia { it.copy(verticalTiles = tiles, tileIndex = 0) } },
+                            label = { Text(label) }
+                        )
                     }
-                    if (media.verticalTiles > 1) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                }
+                if (media.verticalTiles > 1) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = media.printAllTiles,
+                            onClick = { onUpdateMedia { it.copy(printAllTiles = true) } },
+                            label = { Text("Print All ${media.verticalTiles} Strips") }
+                        )
+                        for (t in 0 until media.verticalTiles) {
                             FilterChip(
-                                selected = media.printAllTiles,
-                                onClick = { onUpdateMedia { it.copy(printAllTiles = true) } },
-                                label = { Text("Print All ${media.verticalTiles} Strips") }
+                                selected = !media.printAllTiles && media.tileIndex == t,
+                                onClick = { onUpdateMedia { it.copy(printAllTiles = false, tileIndex = t) } },
+                                label = { Text("Strip ${t + 1}") }
                             )
-                            for (t in 0 until media.verticalTiles) {
-                                FilterChip(
-                                    selected = !media.printAllTiles && media.tileIndex == t,
-                                    onClick = { onUpdateMedia { it.copy(printAllTiles = false, tileIndex = t) } },
-                                    label = { Text("Strip ${t + 1}") }
-                                )
-                            }
                         }
                     }
                 }
@@ -1251,8 +1291,14 @@ private fun MediaBannerTab(
                 }
             } else {
                 val printBtnLabel = when (media.printMode) {
-                    M832Protocol.MediaCategory.BANNER ->
-                        "Print Banner (${String.format(Locale.US, "%.2f ft", media.lengthFeet)})"
+                    M832Protocol.MediaCategory.BANNER -> when {
+                        media.verticalTiles > 1 && media.printAllTiles ->
+                            "Print Poster (${media.verticalTiles} strips • ${String.format(Locale.US, "%.2f ft", media.lengthFeet)})"
+                        media.verticalTiles > 1 ->
+                            "Print Strip ${media.tileIndex + 1}/${media.verticalTiles} (${String.format(Locale.US, "%.2f ft", media.lengthFeet)})"
+                        else ->
+                            "Print Banner (${String.format(Locale.US, "%.2f ft", media.lengthFeet)})"
+                    }
                     M832Protocol.MediaCategory.FANFOLD ->
                         "Print ${media.pageCount.coerceAtLeast(1) * media.copies} Fan-Fold Sheet(s)"
                     M832Protocol.MediaCategory.LABEL ->

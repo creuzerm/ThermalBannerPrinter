@@ -1,5 +1,6 @@
 package com.creuzerm.thermalbanner.render
 
+import com.creuzerm.thermalbanner.data.CropPreset
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -9,11 +10,29 @@ import kotlin.math.roundToInt
  * the ViewModel, and JVM unit tests.
  */
 sealed class ParsedSystemMediaSize {
+    data class StandardPage(val id: String) : ParsedSystemMediaSize()
     data class BannerLengthFeet(val feet: Float) : ParsedSystemMediaSize()
     data class RollWidth(val rollId: String) : ParsedSystemMediaSize()
     data class PaperProfileId(val profileId: String) : ParsedSystemMediaSize()
     data class CustomPresetId(val presetId: String) : ParsedSystemMediaSize()
 }
+
+data class NormalizedCrop(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float
+) {
+    val isFull: Boolean
+        get() = left <= 0.001f && top <= 0.001f && right >= 0.999f && bottom >= 0.999f
+}
+
+data class PixelCropRect(
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int
+)
 
 data class FittedPlacement(
     val left: Float,
@@ -57,6 +76,9 @@ fun computeSampleSize(outWidth: Int, outHeight: Int, maxDimension: Int): Int {
 fun parseSystemMediaSizeId(mediaSizeId: String?): ParsedSystemMediaSize? {
     val id = mediaSizeId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return when {
+        id.startsWith("STD_") -> {
+            ParsedSystemMediaSize.StandardPage(id)
+        }
         id.startsWith("PROFILE_") -> {
             ParsedSystemMediaSize.PaperProfileId(id.removePrefix("PROFILE_"))
         }
@@ -76,6 +98,77 @@ fun parseSystemMediaSizeId(mediaSizeId: String?): ParsedSystemMediaSize? {
             ParsedSystemMediaSize.BannerLengthFeet(clampBannerLengthFeet(feet))
         }
         else -> null
+    }
+}
+
+/**
+ * Resolves static CropPreset variants into normalized [0..1] coordinates.
+ * Returns null for [CropPreset.AUTO_SMART], which requires pixel/content inspection.
+ */
+fun resolveStaticCrop(
+    preset: CropPreset,
+    manualLeft: Float = 0f,
+    manualTop: Float = 0f,
+    manualRight: Float = 1f,
+    manualBottom: Float = 1f
+): NormalizedCrop? {
+    return when (preset) {
+        CropPreset.AUTO_SMART -> null
+        CropPreset.FULL_PAGE -> NormalizedCrop(0f, 0f, 1f, 1f)
+        CropPreset.TOP_HALF -> NormalizedCrop(0f, 0f, 1f, 0.5f)
+        CropPreset.BOTTOM_HALF -> NormalizedCrop(0f, 0.5f, 1f, 1f)
+        CropPreset.LEFT_HALF -> NormalizedCrop(0f, 0f, 0.5f, 1f)
+        CropPreset.RIGHT_HALF -> NormalizedCrop(0.5f, 0f, 1f, 1f)
+        CropPreset.MANUAL -> {
+            val l = manualLeft.coerceIn(0f, 0.9f)
+            val t = manualTop.coerceIn(0f, 0.9f)
+            val r = manualRight.coerceIn(l + 0.05f, 1f)
+            val b = manualBottom.coerceIn(t + 0.05f, 1f)
+            NormalizedCrop(l, t, r, b)
+        }
+    }
+}
+
+/**
+ * Converts normalized crop bounds to integer pixel bounds inside a bitmap, clamping edge sizes safely.
+ */
+fun computeCroppedPixelRect(
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    crop: NormalizedCrop
+): PixelCropRect {
+    val safeW = bitmapWidth.coerceAtLeast(1)
+    val safeH = bitmapHeight.coerceAtLeast(1)
+    val l = crop.left.coerceIn(0f, 0.99f)
+    val t = crop.top.coerceIn(0f, 0.99f)
+    val r = crop.right.coerceIn(l, 1f)
+    val b = crop.bottom.coerceIn(t, 1f)
+    val x = (l * safeW).roundToInt().coerceIn(0, safeW - 1)
+    val y = (t * safeH).roundToInt().coerceIn(0, safeH - 1)
+    val rightPx = (r * safeW).roundToInt().coerceIn(x + 1, safeW)
+    val bottomPx = (b * safeH).roundToInt().coerceIn(y + 1, safeH)
+    return PixelCropRect(
+        x = x,
+        y = y,
+        width = (rightPx - x).coerceAtLeast(1),
+        height = (bottomPx - y).coerceAtLeast(1)
+    )
+}
+
+/**
+ * Returns the strip indices to print for multi-strip poster/banner tiling.
+ */
+fun computeTileIndices(
+    verticalTiles: Int,
+    printAllTiles: Boolean,
+    tileIndex: Int,
+    maxTiles: Int = 4
+): List<Int> {
+    val tiles = verticalTiles.coerceIn(1, maxTiles.coerceAtLeast(1))
+    return if (tiles > 1 && printAllTiles) {
+        (0 until tiles).toList()
+    } else {
+        listOf(tileIndex.coerceIn(0, tiles - 1))
     }
 }
 

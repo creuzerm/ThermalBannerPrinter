@@ -1,13 +1,20 @@
 package com.creuzerm.thermalbanner
 
+import com.creuzerm.thermalbanner.data.CropPreset
+import com.creuzerm.thermalbanner.render.NormalizedCrop
 import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
+import com.creuzerm.thermalbanner.render.PixelCropRect
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
+import com.creuzerm.thermalbanner.render.computeCroppedPixelRect
 import com.creuzerm.thermalbanner.render.computeFittedBounds
 import com.creuzerm.thermalbanner.render.computeSampleSize
+import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
+import com.creuzerm.thermalbanner.render.resolveStaticCrop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaSizingAndBridgeTddTest {
@@ -86,5 +93,57 @@ class MediaSizingAndBridgeTddTest {
         assertEquals(150f, fit50.top, 0.01f)
         assertEquals(200f, fit50.width, 0.01f)
         assertEquals(100f, fit50.height, 0.01f)
+    }
+
+    @Test
+    fun parseSystemMediaSizeId_parsesStandardFullPageAndPhotoSizes() {
+        assertEquals(
+            ParsedSystemMediaSize.StandardPage("STD_LETTER"),
+            parseSystemMediaSizeId("STD_LETTER")
+        )
+        assertEquals(
+            ParsedSystemMediaSize.StandardPage("STD_PHOTO_4X6"),
+            parseSystemMediaSizeId("STD_PHOTO_4X6")
+        )
+        assertEquals(
+            ParsedSystemMediaSize.StandardPage("STD_SQUARE"),
+            parseSystemMediaSizeId("STD_SQUARE")
+        )
+    }
+
+    @Test
+    fun resolveStaticCrop_returnsNormalizedRectsAndClampsManual() {
+        assertNull(resolveStaticCrop(CropPreset.AUTO_SMART))
+        assertEquals(NormalizedCrop(0f, 0f, 1f, 1f), resolveStaticCrop(CropPreset.FULL_PAGE))
+        assertEquals(NormalizedCrop(0f, 0f, 1f, 0.5f), resolveStaticCrop(CropPreset.TOP_HALF))
+        assertEquals(NormalizedCrop(0f, 0.5f, 1f, 1f), resolveStaticCrop(CropPreset.BOTTOM_HALF))
+        assertEquals(NormalizedCrop(0f, 0f, 0.5f, 1f), resolveStaticCrop(CropPreset.LEFT_HALF))
+        assertEquals(NormalizedCrop(0.5f, 0f, 1f, 1f), resolveStaticCrop(CropPreset.RIGHT_HALF))
+
+        val clamped = resolveStaticCrop(CropPreset.MANUAL, manualLeft = 0.95f, manualTop = -0.2f, manualRight = 0.5f, manualBottom = 1.5f)
+        assertEquals(0.90f, clamped!!.left, 0.001f)
+        assertEquals(0.0f, clamped.top, 0.001f)
+        assertEquals(0.95f, clamped.right, 0.001f)
+        assertEquals(1.0f, clamped.bottom, 0.001f)
+    }
+
+    @Test
+    fun computeCroppedPixelRect_clampsEdgesAndTinyBitmaps() {
+        assertEquals(
+            PixelCropRect(250, 100, 500, 400),
+            computeCroppedPixelRect(1000, 800, NormalizedCrop(0.25f, 0.125f, 0.75f, 0.625f))
+        )
+        val tiny = computeCroppedPixelRect(1, 1, NormalizedCrop(0.9f, 0.9f, 0.95f, 0.95f))
+        assertTrue(tiny.width >= 1 && tiny.height >= 1)
+        assertTrue(tiny.x + tiny.width <= 1 && tiny.y + tiny.height <= 1)
+    }
+
+    @Test
+    fun computeTileIndices_handlesAllOrSingleStripsAcrossFourTiles() {
+        assertEquals(listOf(0), computeTileIndices(verticalTiles = 1, printAllTiles = true, tileIndex = 0))
+        assertEquals(listOf(0, 1, 2, 3), computeTileIndices(verticalTiles = 4, printAllTiles = true, tileIndex = 2))
+        assertEquals(listOf(0, 1, 2, 3), computeTileIndices(verticalTiles = 9, printAllTiles = true, tileIndex = 0))
+        assertEquals(listOf(2), computeTileIndices(verticalTiles = 4, printAllTiles = false, tileIndex = 2))
+        assertEquals(listOf(3), computeTileIndices(verticalTiles = 4, printAllTiles = false, tileIndex = 10))
     }
 }

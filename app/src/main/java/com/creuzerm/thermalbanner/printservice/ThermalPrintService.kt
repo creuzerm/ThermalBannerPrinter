@@ -347,10 +347,13 @@ class ThermalPrintService : PrintService() {
                 .addResolution(PrintAttributes.Resolution("${dpi}dpi", "$dpi DPI", dpi, dpi), true)
                 .setColorModes(PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_MONOCHROME)
                 .setMinMargins(PrintAttributes.Margins(0, 0, 0, 0))
+                .addMediaSize(PrintAttributes.MediaSize("STD_LETTER", "Standard Page / Full Photo (8.5×11)", 8500, 11000), true)
+                .addMediaSize(PrintAttributes.MediaSize("STD_PHOTO_4X6", "Photo 4×6 (2:3)", 4000, 6000), false)
+                .addMediaSize(PrintAttributes.MediaSize("STD_SQUARE", "Square Photo (1:1)", 4000, 4000), false)
 
             if (rollInches >= 6.0f) {
                 builder
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_3FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 3 ft Banner", rollMils, 36000), true)
+                    .addMediaSize(PrintAttributes.MediaSize("BANNER_3FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 3 ft Banner", rollMils, 36000), false)
                     .addMediaSize(PrintAttributes.MediaSize("BANNER_2FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 2 ft Banner", rollMils, 24000), false)
                     .addMediaSize(PrintAttributes.MediaSize("BANNER_4FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 4 ft Banner", rollMils, 48000), false)
                     .addMediaSize(PrintAttributes.MediaSize("BANNER_6FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 6 ft Banner", rollMils, 72000), false)
@@ -359,7 +362,7 @@ class ThermalPrintService : PrintService() {
                     .addMediaSize(PrintAttributes.MediaSize("BANNER_32FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 32 ft Full Roll", rollMils, 384000), false)
             } else {
                 builder
-                    .addMediaSize(PrintAttributes.MediaSize("BANNER_1FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 1 ft Roll", rollMils, 12000), true)
+                    .addMediaSize(PrintAttributes.MediaSize("BANNER_1FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 1 ft Roll", rollMils, 12000), false)
                     .addMediaSize(PrintAttributes.MediaSize("BANNER_6IN", "${String.format(Locale.US, "%.2f\"", rollInches)} × 6\" Strip", rollMils, 6000), false)
                     .addMediaSize(PrintAttributes.MediaSize("BANNER_2FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 2 ft Banner", rollMils, 24000), false)
                     .addMediaSize(PrintAttributes.MediaSize("BANNER_3FT", "${String.format(Locale.US, "%.2f\"", rollInches)} × 3 ft Banner", rollMils, 36000), false)
