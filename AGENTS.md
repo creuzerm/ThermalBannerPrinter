@@ -21,6 +21,7 @@
 - Keep pure-Kotlin crop, scale (`25%–150%`), banner length (`0.25–32 ft`), and `1×–4×` poster-tiling math in `MediaSizingHelper`, covered by `MediaSizingAndBridgeTddTest`.
 
 ## Verification & Obtainium Release Pipeline
-- Verify changes with `.\gradlew.bat clean testDebugUnitTest assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped).
+- Verify changes with `.\gradlew.bat clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped).
+- **When to Cut a Release (`v*` Tag):** Any commit since the latest `v*` tag that modifies shipped APK behavior (`app/src/main/`, `AndroidManifest.xml`, `build.gradle.kts`, or signing config) warrants a new annotated `v*` SemVer tag (`vX.Y.Z+1` patch for fixes/refactors, `vX.Y+1.0` minor for features) so Obtainium delivers the update. Docs, PRD, tests, and CI-only commits (`docs/`, `PRD.md`, `README.md`, `AGENTS.md`, `app/src/test/`, `.github/workflows/`) do not require a release on their own.
 - Annotated `v*` tags trigger `.github/workflows/release.yml`, signing the release APK with repository `ANDROID_KEYSTORE_*` secrets backed by a persistent PKCS12 keystore stored **outside** the repository (never commit keystores or credential files).
 - Confirm `"Configured release signing keystore from GitHub Actions secrets."` in workflow logs (`gh run view <id> --log`) so Obtainium updates apply in place.
