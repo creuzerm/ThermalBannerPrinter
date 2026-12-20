@@ -14,7 +14,8 @@ object DriverRegistry {
         val disconnectTimeoutSec: Int,
         val autoCutMode: AutoCutMode,
         val preferredTransport: TransportMode,
-        val blockMode: M832Protocol.BlockMode
+        val blockMode: M832Protocol.BlockMode,
+        val estimatedSpeedMmPerSec: Int = protocolFamily.defaultEstimatedSpeedMmPerSec
     )
 
     val templates: List<PrinterTemplate> = listOf(
@@ -28,7 +29,8 @@ object DriverRegistry {
             disconnectTimeoutSec = 8,
             autoCutMode = AutoCutMode.DISABLED,
             preferredTransport = TransportMode.AUTO,
-            blockMode = M832Protocol.BlockMode.SEAMLESS
+            blockMode = M832Protocol.BlockMode.SEAMLESS,
+            estimatedSpeedMmPerSec = 18
         ),
         PrinterTemplate(
             id = "generic_58mm_escpos",
@@ -40,7 +42,8 @@ object DriverRegistry {
             disconnectTimeoutSec = 30,
             autoCutMode = AutoCutMode.DISABLED,
             preferredTransport = TransportMode.AUTO,
-            blockMode = M832Protocol.BlockMode.CHUNKED_255
+            blockMode = M832Protocol.BlockMode.CHUNKED_255,
+            estimatedSpeedMmPerSec = 15
         ),
         PrinterTemplate(
             id = "pocket_57mm_ble",
@@ -52,7 +55,8 @@ object DriverRegistry {
             disconnectTimeoutSec = 30,
             autoCutMode = AutoCutMode.DISABLED,
             preferredTransport = TransportMode.BLE_GATT,
-            blockMode = M832Protocol.BlockMode.CHUNKED_255
+            blockMode = M832Protocol.BlockMode.CHUNKED_255,
+            estimatedSpeedMmPerSec = 12
         ),
         PrinterTemplate(
             id = "generic_80mm_escpos",
@@ -64,7 +68,8 @@ object DriverRegistry {
             disconnectTimeoutSec = 15,
             autoCutMode = AutoCutMode.PARTIAL,
             preferredTransport = TransportMode.AUTO,
-            blockMode = M832Protocol.BlockMode.CHUNKED_255
+            blockMode = M832Protocol.BlockMode.CHUNKED_255,
+            estimatedSpeedMmPerSec = 50
         ),
         PrinterTemplate(
             id = "generic_4in_escpos",
@@ -76,7 +81,8 @@ object DriverRegistry {
             disconnectTimeoutSec = 15,
             autoCutMode = AutoCutMode.DISABLED,
             preferredTransport = TransportMode.AUTO,
-            blockMode = M832Protocol.BlockMode.CHUNKED_255
+            blockMode = M832Protocol.BlockMode.CHUNKED_255,
+            estimatedSpeedMmPerSec = 40
         )
     )
 

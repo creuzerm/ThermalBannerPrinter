@@ -46,13 +46,13 @@ You can track and auto-update this app directly from GitHub Releases using **[Ob
 
 ## Supported Printers & Wire Protocols
 
-Every saved printer stores its own protocol family, DPI, printhead width (dots), bitmap bit order, auto-cut mode, darkness, dithering, chunk pacing, and send/disconnect drain timeout (`0–60 s`).
+Every saved printer stores its own protocol family, DPI, printhead width (dots), bitmap bit order, auto-cut mode, darkness, dithering, chunk pacing, dynamic/manual drain hold (`0–180 s` floor, auto-scaled up to `600 s` with flow-control & completion-probe early exit), and optional **Keep Bluetooth Connected** idle timeout (`1–15 min`).
 
 | Protocol Family | Wire Protocol | Default Spec | Compatible Devices |
 | :--- | :--- | :--- | :--- |
-| **[Wide 300 DPI Raster (`1F 11 + GS v 0`)](docs/protocols/1f11-gsv0.md)** | `1F 11` media/density framing + `GS v 0` (`1D 76 30`) + `1A` telemetry | `300 DPI` • `2352 px` (8.5") • `MSB First` • `8s` drain | [Phomemo M832, M832D, M08F, PR20, and compatible QuYin printers](docs/devices/phomemo-m832d.md) |
-| **[ESC/POS Raster (`GS v 0`)](docs/protocols/escpos-gsv0.md)** | `ESC @` (`1B 40`) + `GS v 0` (`1D 76 30`) + `ESC d` + optional `GS V` auto-cut + `DLE EOT 4` | `203 DPI` • `384 px` / `576 px` • `MSB First` • `30s` drain | [Core Innovations CTP500 (Classic SPP/ESC-POS)](docs/devices/core-innovations-ctp500.md), [generic 58 mm / 80 mm receipt & label printers](docs/devices/generic-escpos.md) |
-| **[Pocket BLE Framed (`51 78`)](docs/protocols/ble-5178.md)** | `51 78` binary frames with CRC-8 (`0x07`), `0xAF` energy, `0xA6` lattice, `0xA2` raster rows | `203 DPI` • `384 px` (57 mm) • `LSB First` • `30s` drain | [Core Innovations CTP500 (BLE `51 78` revisions)](docs/devices/core-innovations-ctp500.md) and [MX / GB / GT pocket thermal printers](docs/devices/cat-pocket-ble.md) |
+| **[Wide 300 DPI Raster (`1F 11 + GS v 0`)](docs/protocols/1f11-gsv0.md)** | `1F 11` media/density framing + `GS v 0` (`1D 76 30`) + `1A` telemetry / `1F 11 11` completion probe | `300 DPI` • `2352 px` (8.5") • `MSB First` • `8s` floor (`18 mm/s`) | [Phomemo M832, M832D, M08F, PR20, and compatible QuYin printers](docs/devices/phomemo-m832d.md) |
+| **[ESC/POS Raster (`GS v 0`)](docs/protocols/escpos-gsv0.md)** | `ESC @` (`1B 40`) + `GS v 0` (`1D 76 30`) + `ESC d` + optional `GS V` auto-cut + `DLE EOT 4` / `GS r 1` probe | `203 DPI` • `384 px` / `576 px` • `MSB First` • `30s` floor (`15–50 mm/s`) | [Core Innovations CTP500 (Classic SPP/ESC-POS)](docs/devices/core-innovations-ctp500.md), [generic 58 mm / 80 mm receipt & label printers](docs/devices/generic-escpos.md) |
+| **[Pocket BLE Framed (`51 78`)](docs/protocols/ble-5178.md)** | `51 78` binary frames with CRC-8 (`0x07`), `0xAF` energy, `0xA6` lattice, `0xA2` rows, `0xAE` flow control & `0xA3` probe | `203 DPI` • `384 px` (57 mm) • `LSB First` • `30s` floor (`12 mm/s`) | [Core Innovations CTP500 (BLE `51 78` revisions)](docs/devices/core-innovations-ctp500.md) and [MX / GB / GT pocket thermal printers](docs/devices/cat-pocket-ble.md) |
 | **Custom Overrides** | Any family above with custom per-printer hardware values | Custom DPI (`72–600`) • Custom width (`64–4096 px`) | Tunable for rebranded or clone thermal hardware |
 
 See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.md) for Device Definitions, Protocol Specs, and Transport Specs.
@@ -68,6 +68,7 @@ See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.m
 - **Fan-Fold Sheets (`8.5" × 11"` & `A4`):** Black-Mark (`0x26`) or Plain Pad (`0x0B`), sheet length trim (`±10 mm`), PDF page-range filtering, and reverse stacking order.
 - **4×6 & Custom Labels:** Built-in `4" × 6"`, `4" × 4"`, `3" × 2"`, `2" × 1"`, pocket strips, and saved **Custom Media Presets** (`W × H` mm), plus **Carrier PDF Crop Presets** (`Auto Smart`, `Full`, `Top ½`, `Bottom ½`, `Left ½`, `Right ½`, `Manual Box`), auto 90° rotation, **Crisp Barcode Mode**, and horizontal alignment/offset calibration.
 - **Quick Label Maker:** On-device ZXing rendering for **QR Code**, **Wi-Fi QR**, **Code-128 Barcode**, **Storage Bin**, and **Address** labels scaled to each printer's DPI.
+- **Smart Bluetooth Drain, Flow Control & Persistent Sessions:** Honors `0xAE` BLE pause/resume flow control, sends protocol completion probes (`GS r 1`, `0xA3`, `1F 11 11`) to finish early once a printer confirms buffer drain, auto-scales drain time by physical print length (up to `600 s`) with a live countdown and **Finish Now** override, and supports optional **Keep Bluetooth Connected** idle-timeout sessions (`1–15 min`).
 - **Live 1-Bit Thermal Preview & Diagnostics:** **Floyd-Steinberg**, **Atkinson**, and **Hard B&W Threshold** dithering with **Brightness**, **Contrast**, **Threshold**, **Invert**, and **Horizontal Mirror**, pre-print hardware status polling, 1.2" calibration strips, thermal cooldown pacing, Foreground Service + Wake Lock, and recent job re-printing.
 
 ---
@@ -78,13 +79,13 @@ See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.m
 | :--- | :--- |
 | `app/src/main/java/com/creuzerm/thermalbanner/protocol/` | `ThermalProtocolDriver`, `ProtocolFamily`, `DriverRegistry`, `PhomemoM832Driver`, `EscPosRasterDriver`, `CatBleProtocolDriver`, and `StreamingMonochromeEncoder` (`MSB_FIRST` / `LSB_FIRST`) |
 | `app/src/main/java/com/creuzerm/thermalbanner/render/` | Streaming `BandSource` / `PagedSource` renderers (`BannerRenderer.kt`, `PagedMediaRenderer.kt`, `LabelMakerRenderer.kt`, `ThermalPreviewUtil.kt`) parameterized by `dpi` and `headWidthDots` |
-| `app/src/main/java/com/creuzerm/thermalbanner/bluetooth/` | `ThermalBluetoothTransport` (Classic SPP + BLE GATT streaming and status polling) and `TransportLockManager` |
+| `app/src/main/java/com/creuzerm/thermalbanner/bluetooth/` | `ThermalBluetoothTransport` (Classic SPP + BLE GATT streaming, flow control, completion probes, persistent idle sessions, status polling), `BluetoothDrainPolicy`, and `TransportLockManager` |
 | `app/src/main/java/com/creuzerm/thermalbanner/usb/` | `ThermalUsbTransport` (USB Printer Class / known VID bulk OUT/IN transfers and VID/PID device resolution) |
 | `app/src/main/java/com/creuzerm/thermalbanner/printservice/` | `ThermalPrintService` (Android system `PrintService` publishing simultaneous printers and routing queued PDF jobs) |
 | `app/src/main/java/com/creuzerm/thermalbanner/service/` | `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
 | `app/src/main/java/com/creuzerm/thermalbanner/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`) and `PrintHistoryStore` |
 | `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel` and Jetpack Compose UI (`ThermalBannerApp.kt`) |
-| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`) |
+| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`) |
 
 ---
 

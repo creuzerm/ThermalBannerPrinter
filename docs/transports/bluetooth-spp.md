@@ -2,9 +2,10 @@
 
 **Source of Truth:**
 - `app/src/main/java/com/creuzerm/thermalbanner/bluetooth/ThermalBluetoothTransport.kt`
+- `app/src/main/java/com/creuzerm/thermalbanner/bluetooth/BluetoothDrainPolicy.kt`
 - `app/src/main/java/com/creuzerm/thermalbanner/bluetooth/TransportLockManager.kt`
 - `app/src/main/java/com/creuzerm/thermalbanner/data/PrinterPrefs.kt`
-- **Unit Tests:** `TransportAndProfileTddTest.kt`
+- **Unit Tests:** `TransportAndProfileTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`
 
 ---
 
@@ -27,23 +28,25 @@ Attempts socket creation and `socket.connect()` in order, closing failed sockets
 
 ---
 
-## 3. Streaming, Pacing & Drain Hold (`streamOverSpp`)
+## 3. Streaming, Pacing, Drain & Persistent Sessions (`streamOnSession`)
 
 | Parameter | Default / Range | Behavior |
 | :--- | :--- | :--- |
 | **Chunk Size (`chunkBytes`)** | `512 B` (clamped `64..4096 B`) | Slices each emitted protocol block into `safeChunk` writes on `socket.outputStream`. |
 | **Pacing Delay (`pacingDelayMs`)** | `4 ms` (configurable) | `delay(pacingDelayMs)` after each chunk when `pacingDelayMs > 0`. |
 | **RX Reader** | Background `Dispatchers.IO` coroutine | Reads `128 B` chunks from `socket.inputStream` while connected and logs hex replies. |
-| **End-of-Job Drain Hold (`drainSeconds`)** | `8–30 s` per profile (`0–60 s`) | Calls `out.flush()`, then holds the socket open for `drainSeconds * 1000L` ms before closing. Prevents premature RFCOMM teardown while the printhead empties its internal SRAM buffer (matching `S821mon.dll`'s `EOJTimeout` behavior). |
+| **End-of-Job Completion Probe** | `driver.buildCompletionFenceSequence()` | Optional post-stream probe (e.g., `GS r 1` on ESC/POS, `1F 11 11` on `PHOMEMO_M832`) sent by the transport layer without altering raster byte estimates; exits drain early (clamped to `2 s` tail grace) once confirmed. |
+| **End-of-Job Drain Hold (`drainSeconds`)** | `8–30 s` floor (`0–180 s` manual, auto-scaled up to `600 s`) | Calls `out.flush()`, then runs `BluetoothDrainPolicy.awaitSmartDrain`: auto-scales hold time from `paperLengthMm / estimatedSpeedMmPerSec - elapsedStreamSec + 8 s` when enabled, shows a live countdown with **Finish Now**, and supports persistent idle-timeout sessions (**Keep Bluetooth Connected**, `1–15 min`). |
+| **Persistent Session Reuse** | `keepConnected` (`1–15 min` idle) | Retains `HeldSession.Spp` across jobs with an idle auto-disconnect timer (`max(idleTimeout, drainPlan)`), auto-reconnecting transparently if a stale held link fails on the first write (`bytesSent == 0`). |
 
 ---
 
 ## 4. Status Polling (`queryStatus`)
 
-1. Connects via `connectSppSocket`.
-2. Launches a background RX reader into a `ByteArrayOutputStream`.
+1. If a compatible active `HeldSession.Spp` already exists for `macAddress`, reuses it directly and resets its idle timer; otherwise connects via `connectSppSocket`.
+2. Attaches an RX collector to the background reader into a `ByteArrayOutputStream`.
 3. Writes `driver.buildStatusQuerySequence()` and flushes `outputStream`.
-4. Waits `2200 ms` to collect telemetry frames, cancels the reader, closes the socket, and calls `driver.parseStatusResponse(rxBytes)`.
+4. Waits `2200 ms` to collect telemetry frames, detaches the collector (closing the socket if non-persistent), and calls `driver.parseStatusResponse(rxBytes)`.
 
 ---
 

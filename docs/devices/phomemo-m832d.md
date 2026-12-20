@@ -25,7 +25,7 @@
 | **Bit Order** | `MSB_FIRST` | Bit `1` burns black, `0` leaves white |
 | **Block Mode** | `BlockMode.SEAMLESS` | Up to `65535` dot-lines per `GS v 0` block (`18.2 ft` @ 300 DPI) |
 | **Preferred Transport** | `TransportMode.AUTO` | Tries Classic SPP first, falls back to BLE GATT (`ff02`, `ae01`) |
-| **Disconnect Drain** | `8` seconds | Matches `S821mon.dll` `EOJTimeout` behavior |
+| **Disconnect Drain** | `8` s floor (`18 mm/s` auto-scaled up to `600 s`) | Matches `S821mon.dll` `EOJTimeout` behavior with `1F 11 11` completion probe early exit and optional **Keep Bluetooth Connected** |
 | **Auto-Cut** | `AutoCutMode.DISABLED` | Manual tear bar |
 | **Sensors** | Gap (`0x0A`), Black Mark (`0x26`), Continuous / Plain Sheet (`0x0B`) | Selected per job media type |
 

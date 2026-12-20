@@ -22,6 +22,6 @@ Units sold under the **Core Innovations CTP500** model name share the same 57 mm
 - **Geometry & Drain Defaults:**
   - **DPI:** `203`
   - **Head Width:** `384` dots (`1.89"` printable on `57–58 mm` thermal roll)
-  - **Disconnect Drain Hold:** `30` seconds (allows small internal buffer to finish printing before closing the Bluetooth link)
+  - **Disconnect Drain Hold:** `30` s minimum floor (`0–180 s` manual), auto-scaled by print length up to `600 s` (`15 mm/s` default for ESC/POS SPP, `12 mm/s` default for BLE `51 78`), with early exit on `GS r 1` / `0xA3` completion probes, `0xAE` BLE flow-control pause/resume, live countdown + **Finish Now**, and optional **Keep Bluetooth Connected** (`1–15 min` idle auto-disconnect) for long banners
   - **Block Mode:** `CHUNKED_255`
   - **Auto-Cut:** `AutoCutMode.DISABLED`

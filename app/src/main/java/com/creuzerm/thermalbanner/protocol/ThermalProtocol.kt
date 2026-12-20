@@ -12,12 +12,18 @@ enum class AutoCutMode(val displayName: String, val escPosBytes: ByteArray) {
     FEED_AND_PARTIAL("Feed + Partial Cut", byteArrayOf(0x1D, 0x56, 0x42, 0x03))
 }
 
+enum class FlowControlSignal {
+    PAUSE,
+    RESUME
+}
+
 enum class ProtocolFamily(
     val displayName: String,
     val defaultDpi: Int,
     val defaultHeadWidthDots: Int,
     val defaultBitOrder: BitOrder,
     val defaultDisconnectTimeoutSec: Int,
+    val defaultEstimatedSpeedMmPerSec: Int,
     val defaultAutoCut: AutoCutMode,
     val defaultBlockMode: M832Protocol.BlockMode,
     val defaultBleCharHints: List<String>
@@ -28,6 +34,7 @@ enum class ProtocolFamily(
         defaultHeadWidthDots = 2352,
         defaultBitOrder = BitOrder.MSB_FIRST,
         defaultDisconnectTimeoutSec = 8,
+        defaultEstimatedSpeedMmPerSec = 18,
         defaultAutoCut = AutoCutMode.DISABLED,
         defaultBlockMode = M832Protocol.BlockMode.SEAMLESS,
         defaultBleCharHints = listOf("ff02", "ae01")
@@ -38,6 +45,7 @@ enum class ProtocolFamily(
         defaultHeadWidthDots = 384,
         defaultBitOrder = BitOrder.MSB_FIRST,
         defaultDisconnectTimeoutSec = 30,
+        defaultEstimatedSpeedMmPerSec = 15,
         defaultAutoCut = AutoCutMode.DISABLED,
         defaultBlockMode = M832Protocol.BlockMode.CHUNKED_255,
         defaultBleCharHints = listOf("ff02", "ae01", "2af1", "bef8d6c9")
@@ -48,6 +56,7 @@ enum class ProtocolFamily(
         defaultHeadWidthDots = 384,
         defaultBitOrder = BitOrder.LSB_FIRST,
         defaultDisconnectTimeoutSec = 30,
+        defaultEstimatedSpeedMmPerSec = 12,
         defaultAutoCut = AutoCutMode.DISABLED,
         defaultBlockMode = M832Protocol.BlockMode.CHUNKED_255,
         defaultBleCharHints = listOf("ae01", "ff02")
@@ -122,6 +131,12 @@ interface ThermalProtocolDriver {
     fun buildStatusQuerySequence(): ByteArray?
 
     fun parseStatusResponse(bytes: ByteArray): M832Protocol.PrinterHardwareStatus
+
+    fun parseFlowControlSignal(rxChunk: ByteArray): FlowControlSignal? = null
+
+    fun buildCompletionFenceSequence(): ByteArray? = null
+
+    fun isCompletionFenceReply(accumulatedPostStreamRx: ByteArray): Boolean = false
 
     suspend fun streamRasterJob(
         widthDots: Int,

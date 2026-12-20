@@ -20,6 +20,7 @@ object CatBleProtocolDriver : ThermalProtocolDriver {
     private const val CMD_DRAW_BITMAP: Int = 0xA2
     private const val CMD_GET_STATE: Int = 0xA3
     private const val CMD_LATTICE: Int = 0xA6
+    private const val CMD_FLOW_CONTROL: Int = 0xAE
     private const val CMD_SET_ENERGY: Int = 0xAF
     private const val CMD_DRAW_MODE: Int = 0xBE
 
@@ -217,6 +218,53 @@ object CatBleProtocolDriver : ThermalProtocolDriver {
             overheat = overheat,
             rawHex = rawHex
         )
+    }
+
+    override fun parseFlowControlSignal(rxChunk: ByteArray): FlowControlSignal? {
+        var lastSignal: FlowControlSignal? = null
+        var i = 0
+        while (i <= rxChunk.size - 8) {
+            if (rxChunk[i] == MAGIC_0 &&
+                rxChunk[i + 1] == MAGIC_1 &&
+                (rxChunk[i + 2].toInt() and 0xFF) == CMD_FLOW_CONTROL
+            ) {
+                val payloadLen = (rxChunk[i + 4].toInt() and 0xFF) or ((rxChunk[i + 5].toInt() and 0xFF) shl 8)
+                val trailerIdx = i + 7 + payloadLen
+                if (payloadLen >= 1 && trailerIdx < rxChunk.size && rxChunk[trailerIdx] == TRAILER) {
+                    val payload0 = rxChunk[i + 6].toInt() and 0xFF
+                    if ((payload0 and 0x10) != 0) {
+                        lastSignal = FlowControlSignal.PAUSE
+                    } else if (payload0 == 0x00) {
+                        lastSignal = FlowControlSignal.RESUME
+                    }
+                    i += 8 + payloadLen
+                    continue
+                }
+            }
+            i++
+        }
+        return lastSignal
+    }
+
+    override fun buildCompletionFenceSequence(): ByteArray = buildStatusQuerySequence()
+
+    override fun isCompletionFenceReply(accumulatedPostStreamRx: ByteArray): Boolean {
+        var i = 0
+        while (i <= accumulatedPostStreamRx.size - 8) {
+            if (accumulatedPostStreamRx[i] == MAGIC_0 &&
+                accumulatedPostStreamRx[i + 1] == MAGIC_1 &&
+                (accumulatedPostStreamRx[i + 2].toInt() and 0xFF) == CMD_GET_STATE
+            ) {
+                val payloadLen = (accumulatedPostStreamRx[i + 4].toInt() and 0xFF) or
+                    ((accumulatedPostStreamRx[i + 5].toInt() and 0xFF) shl 8)
+                val trailerIdx = i + 7 + payloadLen
+                if (payloadLen >= 1 && trailerIdx < accumulatedPostStreamRx.size && accumulatedPostStreamRx[trailerIdx] == TRAILER) {
+                    return true
+                }
+            }
+            i++
+        }
+        return false
     }
 
     override suspend fun streamRasterJob(

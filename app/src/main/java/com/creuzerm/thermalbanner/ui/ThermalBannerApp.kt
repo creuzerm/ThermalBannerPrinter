@@ -96,6 +96,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.creuzerm.thermalbanner.bluetooth.BluetoothDrainPolicy
 import com.creuzerm.thermalbanner.bluetooth.TransportMode
 import com.creuzerm.thermalbanner.data.CropPreset
 import com.creuzerm.thermalbanner.data.DriverSettings
@@ -302,6 +303,7 @@ fun ThermalBannerApp(
                 if (state.printStatus.isPrinting) {
                     PrintProgressBar(
                         status = state.printStatus,
+                        onFinishDrainNow = { viewModel.finishDrainNow() },
                         onCancel = { viewModel.cancelPrint() }
                     )
                 } else if (state.printStatus.message != "Ready") {
@@ -358,6 +360,7 @@ fun ThermalBannerApp(
                         onLabelCalibrationPrint = viewModel::printLabelCalibration,
                         onFanFoldCalibrationPrint = viewModel::printFanFoldCalibration,
                         onFeedPaper = { viewModel.feedPaper(6) },
+                        onDisconnectBt = viewModel::disconnectBluetoothPrinter,
                         onReprint = viewModel::reprintHistoryEntry,
                         onClearHistory = viewModel::clearHistory,
                         onClearLogs = viewModel::clearLogs
@@ -401,7 +404,11 @@ private fun PermissionBanner(onRequest: () -> Unit) {
 }
 
 @Composable
-private fun PrintProgressBar(status: PrintStatus, onCancel: () -> Unit) {
+private fun PrintProgressBar(
+    status: PrintStatus,
+    onFinishDrainNow: () -> Unit,
+    onCancel: () -> Unit
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         modifier = Modifier
@@ -416,6 +423,11 @@ private fun PrintProgressBar(status: PrintStatus, onCancel: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
+                if (status.isDraining) {
+                    TextButton(onClick = onFinishDrainNow) {
+                        Text("Finish Now")
+                    }
+                }
                 IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Cancel Print")
                 }
@@ -423,11 +435,18 @@ private fun PrintProgressBar(status: PrintStatus, onCancel: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(4.dp))
-            Text(
-                "${MainViewModel.formatBytes(status.bytesSent)} / ${MainViewModel.formatBytes(status.totalBytes)} • " +
-                    String.format(Locale.US, "%.1f KB/s", status.kbPerSec),
-                style = MaterialTheme.typography.labelSmall
-            )
+            val subtitle = when {
+                status.isDraining && status.drainConfirmedByPrinter ->
+                    "Printer confirmed end-of-job • closing in ${status.drainRemainingSec}s"
+                status.isDraining ->
+                    "Draining print buffer • ${status.drainRemainingSec}s / ${status.drainTotalSec}s (tap Finish Now if paper stopped)"
+                status.isFlowPaused ->
+                    "Printer buffer full — waiting for printer to resume..."
+                else ->
+                    "${MainViewModel.formatBytes(status.bytesSent)} / ${MainViewModel.formatBytes(status.totalBytes)} • " +
+                        String.format(Locale.US, "%.1f KB/s", status.kbPerSec)
+            }
+            Text(subtitle, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -1561,6 +1580,7 @@ private fun PrinterTab(
     onLabelCalibrationPrint: () -> Unit,
     onFanFoldCalibrationPrint: () -> Unit,
     onFeedPaper: () -> Unit,
+    onDisconnectBt: (String) -> Unit,
     onReprint: (PrintHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
     onClearLogs: () -> Unit
@@ -1578,6 +1598,35 @@ private fun PrinterTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (state.activeBtSessions.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Active Bluetooth Session", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    state.activeBtSessions.values.forEach { session ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(session.deviceName, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${session.linkType} • ${session.macAddress} • Idle timeout ${session.idleTimeoutSec}s",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            OutlinedButton(onClick = { onDisconnectBt(session.macAddress) }) {
+                                Text("Disconnect")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Text("Saved Printers", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         if (settings.savedPrinters.isEmpty()) {
             Card(
@@ -1618,9 +1667,13 @@ private fun PrinterTab(
                                     Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                 }
                             }
+                            val drainSummary = buildString {
+                                append(if (profile.autoDynamicDrain) "Auto Drain (${profile.disconnectTimeoutSec}s min)" else "Drain: ${profile.disconnectTimeoutSec}s")
+                                if (profile.keepConnected) append(" • Keep BT")
+                            }
                             Text(
                                 "${profile.protocolFamily.displayName} • ${profile.dpi} DPI • ${profile.headWidthDots}px • " +
-                                    "Cut: ${profile.autoCutMode.displayName} • Drain: ${profile.disconnectTimeoutSec}s",
+                                    "Cut: ${profile.autoCutMode.displayName} • $drainSummary",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(endpointLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
@@ -1755,18 +1808,108 @@ private fun PrinterTab(
                         }
                     }
 
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Scale Drain by Print Length", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                "Extends hold time on long banners and closes early when the printer confirms finish.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = activePrinter.autoDynamicDrain,
+                            onCheckedChange = { enabled ->
+                                onUpdateActivePrinter { it.copy(autoDynamicDrain = enabled) }
+                            }
+                        )
+                    }
+
+                    if (activePrinter.autoDynamicDrain) {
+                        Column {
+                            Text(
+                                "Estimated Print Speed: ${activePrinter.estimatedSpeedMmPerSec} mm/s",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Slider(
+                                value = activePrinter.estimatedSpeedMmPerSec.toFloat(),
+                                onValueChange = { v ->
+                                    onUpdateActivePrinter {
+                                        it.copy(
+                                            estimatedSpeedMmPerSec = v.roundToInt().coerceIn(
+                                                BluetoothDrainPolicy.MIN_SPEED_MM_PER_SEC,
+                                                BluetoothDrainPolicy.MAX_SPEED_MM_PER_SEC
+                                            )
+                                        )
+                                    }
+                                },
+                                valueRange = BluetoothDrainPolicy.MIN_SPEED_MM_PER_SEC.toFloat()..BluetoothDrainPolicy.MAX_SPEED_MM_PER_SEC.toFloat()
+                            )
+                        }
+                    }
+
                     Column {
                         Text(
-                            "Send Printer Disconnect / Drain Timeout: ${activePrinter.disconnectTimeoutSec} s",
+                            "Minimum Disconnect / Drain Hold: ${activePrinter.disconnectTimeoutSec} s",
                             style = MaterialTheme.typography.labelLarge
                         )
                         Slider(
                             value = activePrinter.disconnectTimeoutSec.toFloat(),
                             onValueChange = { v ->
-                                onUpdateActivePrinter { it.copy(disconnectTimeoutSec = v.roundToInt().coerceIn(0, 60)) }
+                                onUpdateActivePrinter {
+                                    it.copy(
+                                        disconnectTimeoutSec = v.roundToInt().coerceIn(0, BluetoothDrainPolicy.MAX_MANUAL_DRAIN_SEC)
+                                    )
+                                }
                             },
-                            valueRange = 0f..60f
+                            valueRange = 0f..BluetoothDrainPolicy.MAX_MANUAL_DRAIN_SEC.toFloat()
                         )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Keep Bluetooth Connected", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                "Reuses the open link between jobs until idle auto-disconnect or manual Disconnect.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = activePrinter.keepConnected,
+                            onCheckedChange = { enabled ->
+                                onUpdateActivePrinter { it.copy(keepConnected = enabled) }
+                            }
+                        )
+                    }
+
+                    if (activePrinter.keepConnected) {
+                        Column {
+                            Text(
+                                "Idle Auto-Disconnect: ${activePrinter.idleDisconnectMinutes} min",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Slider(
+                                value = activePrinter.idleDisconnectMinutes.toFloat(),
+                                onValueChange = { v ->
+                                    onUpdateActivePrinter {
+                                        it.copy(
+                                            idleDisconnectMinutes = v.roundToInt().coerceIn(
+                                                BluetoothDrainPolicy.MIN_IDLE_MINUTES,
+                                                BluetoothDrainPolicy.MAX_IDLE_MINUTES
+                                            )
+                                        )
+                                    }
+                                },
+                                valueRange = BluetoothDrainPolicy.MIN_IDLE_MINUTES.toFloat()..BluetoothDrainPolicy.MAX_IDLE_MINUTES.toFloat()
+                            )
+                        }
                     }
 
                     Text("Bitmap Bit Order", style = MaterialTheme.typography.labelLarge)
@@ -2236,13 +2379,98 @@ private fun DriverSettingsTab(
                 valueRange = 0f..10f
             )
         }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Auto-Scale Drain by Print Length", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "Extends hold time on long banners and exits early on printer completion replies.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = settings.effectiveAutoDynamicDrain,
+                onCheckedChange = { enabled -> onUpdateActivePrinter { it.copy(autoDynamicDrain = enabled) } }
+            )
+        }
+        if (settings.effectiveAutoDynamicDrain) {
+            Column {
+                Text(
+                    "Estimated Print Speed: ${settings.effectiveEstimatedSpeedMmPerSec} mm/s",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Slider(
+                    value = settings.effectiveEstimatedSpeedMmPerSec.toFloat(),
+                    onValueChange = { v ->
+                        onUpdateActivePrinter {
+                            it.copy(
+                                estimatedSpeedMmPerSec = v.roundToInt().coerceIn(
+                                    BluetoothDrainPolicy.MIN_SPEED_MM_PER_SEC,
+                                    BluetoothDrainPolicy.MAX_SPEED_MM_PER_SEC
+                                )
+                            )
+                        }
+                    },
+                    valueRange = BluetoothDrainPolicy.MIN_SPEED_MM_PER_SEC.toFloat()..BluetoothDrainPolicy.MAX_SPEED_MM_PER_SEC.toFloat()
+                )
+            }
+        }
         Column {
-            Text("Send Printer Disconnect / Drain Hold: ${settings.effectiveDisconnectTimeoutSec} s", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "Minimum Disconnect / Drain Hold: ${settings.effectiveDisconnectTimeoutSec} s",
+                style = MaterialTheme.typography.labelLarge
+            )
             Slider(
                 value = settings.effectiveDisconnectTimeoutSec.toFloat(),
-                onValueChange = { v -> onUpdateActivePrinter { it.copy(disconnectTimeoutSec = v.roundToInt().coerceIn(0, 60)) } },
-                valueRange = 0f..60f
+                onValueChange = { v ->
+                    onUpdateActivePrinter {
+                        it.copy(disconnectTimeoutSec = v.roundToInt().coerceIn(0, BluetoothDrainPolicy.MAX_MANUAL_DRAIN_SEC))
+                    }
+                },
+                valueRange = 0f..BluetoothDrainPolicy.MAX_MANUAL_DRAIN_SEC.toFloat()
             )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Keep Bluetooth Connected", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "Holds the link open across prints until idle auto-disconnect or manual Disconnect.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = settings.effectiveKeepConnected,
+                onCheckedChange = { enabled -> onUpdateActivePrinter { it.copy(keepConnected = enabled) } }
+            )
+        }
+        if (settings.effectiveKeepConnected) {
+            Column {
+                Text(
+                    "Idle Auto-Disconnect: ${settings.effectiveIdleDisconnectMinutes} min",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Slider(
+                    value = settings.effectiveIdleDisconnectMinutes.toFloat(),
+                    onValueChange = { v ->
+                        onUpdateActivePrinter {
+                            it.copy(
+                                idleDisconnectMinutes = v.roundToInt().coerceIn(
+                                    BluetoothDrainPolicy.MIN_IDLE_MINUTES,
+                                    BluetoothDrainPolicy.MAX_IDLE_MINUTES
+                                )
+                            )
+                        }
+                    },
+                    valueRange = BluetoothDrainPolicy.MIN_IDLE_MINUTES.toFloat()..BluetoothDrainPolicy.MAX_IDLE_MINUTES.toFloat()
+                )
+            }
         }
     }
 }

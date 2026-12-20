@@ -18,11 +18,11 @@
 
 ## 2. Built-in Quick-Add Templates
 
-| Template ID | Display Name | DPI | Head Width | Drain Hold | Auto-Cut | Block Mode |
+| Template ID | Display Name | DPI | Head Width | Drain Floor / Est. Speed | Auto-Cut | Block Mode |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `generic_58mm_escpos` | `57–58mm Pocket / Receipt (ESC/POS)` | `203` | `384 px` (`48 B/line`) | `30 s` | `DISABLED` | `CHUNKED_255` |
-| `generic_80mm_escpos` | `80mm Receipt Printer (ESC/POS)` | `203` | `576 px` (`72 B/line`) | `15 s` | `PARTIAL` (`1D 56 01`) | `CHUNKED_255` |
-| `generic_4in_escpos` | `4" Label Printer (ESC/POS)` | `203` | `812 px` (~`102 B/line`) | `15 s` | `DISABLED` | `CHUNKED_255` |
+| `generic_58mm_escpos` | `57–58mm Pocket / Receipt (ESC/POS)` | `203` | `384 px` (`48 B/line`) | `30 s` / `15 mm/s` | `DISABLED` | `CHUNKED_255` |
+| `generic_80mm_escpos` | `80mm Receipt Printer (ESC/POS)` | `203` | `576 px` (`72 B/line`) | `15 s` / `50 mm/s` | `PARTIAL` (`1D 56 01`) | `CHUNKED_255` |
+| `generic_4in_escpos` | `4" Label Printer (ESC/POS)` | `203` | `812 px` (~`102 B/line`) | `15 s` / `40 mm/s` | `DISABLED` | `CHUNKED_255` |
 
 ---
 
@@ -33,4 +33,4 @@ For rebranded or non-standard ESC/POS hardware, any saved printer profile overri
 - **Head Width:** `64–4096 px`
 - **Bit Order:** `MSB_FIRST` (default) or `LSB_FIRST` override
 - **BLE Characteristic Hint:** Custom substring (`bleCharUuidHint`) evaluated before default hints `["ff02", "ae01", "2af1", "bef8d6c9"]`
-- **Auto-Cut & Drain:** `DISABLED`, `PARTIAL`, `FULL`, or `FEED_AND_PARTIAL` (`GS V`), with `0–60 s` drain hold
+- **Auto-Cut, Drain & Session Hold:** `DISABLED`, `PARTIAL`, `FULL`, or `FEED_AND_PARTIAL` (`GS V`), with `0–180 s` drain floor (auto-scaled up to `600 s` via `5–150 mm/s` speed estimate), `GS r 1` completion probe early exit, and optional **Keep Bluetooth Connected** (`1–15 min` idle timeout)

@@ -48,7 +48,8 @@ class PrintForegroundService : Service() {
 
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Printing to Thermal Printer"
         val progress = intent?.getIntExtra(EXTRA_PROGRESS, 0) ?: 0
-        val notification = buildNotification(title, progress)
+        val detail = intent?.getStringExtra(EXTRA_DETAIL)
+        val notification = buildNotification(title, progress, detail)
 
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -86,7 +87,7 @@ class PrintForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(title: String, progressPercent: Int): Notification {
+    private fun buildNotification(title: String, progressPercent: Int, detailText: String? = null): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
@@ -100,10 +101,13 @@ class PrintForegroundService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val contentText = detailText?.takeIf { it.isNotBlank() }
+            ?: if (progressPercent > 0) "$progressPercent% streamed" else "Streaming raster data..."
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle(title)
-            .setContentText(if (progressPercent > 0) "$progressPercent% streamed" else "Streaming raster data...")
+            .setContentText(contentText)
             .setProgress(100, progressPercent.coerceIn(0, 100), progressPercent <= 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -118,11 +122,20 @@ class PrintForegroundService : Service() {
         private const val ACTION_CANCEL = "com.creuzerm.thermalbanner.CANCEL_PRINT"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_PROGRESS = "progress"
+        private const val EXTRA_DETAIL = "detail"
 
-        fun startOrUpdate(context: Context, title: String, progressFraction: Float) {
+        fun startOrUpdate(
+            context: Context,
+            title: String,
+            progressFraction: Float,
+            detailText: String? = null
+        ) {
             val intent = Intent(context, PrintForegroundService::class.java).apply {
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_PROGRESS, (progressFraction * 100f).toInt().coerceIn(0, 100))
+                if (detailText != null) {
+                    putExtra(EXTRA_DETAIL, detailText)
+                }
             }
             runCatching {
                 context.startForegroundService(intent)

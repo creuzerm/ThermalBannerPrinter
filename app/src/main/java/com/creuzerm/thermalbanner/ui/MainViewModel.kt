@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.creuzerm.thermalbanner.bluetooth.ActiveBtSessionInfo
+import com.creuzerm.thermalbanner.bluetooth.BluetoothDrainPolicy
 import com.creuzerm.thermalbanner.bluetooth.BtDeviceItem
 import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
 import com.creuzerm.thermalbanner.bluetooth.TransportLockManager
@@ -54,6 +56,7 @@ import com.creuzerm.thermalbanner.service.PrintForegroundService
 import com.creuzerm.thermalbanner.usb.ThermalUsbTransport
 import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -75,6 +78,11 @@ data class PrintStatus(
     val bytesSent: Long = 0L,
     val totalBytes: Long = 0L,
     val kbPerSec: Float = 0f,
+    val isDraining: Boolean = false,
+    val drainRemainingSec: Int = 0,
+    val drainTotalSec: Int = 0,
+    val drainConfirmedByPrinter: Boolean = false,
+    val isFlowPaused: Boolean = false,
     val message: String = "Ready"
 )
 
@@ -141,6 +149,7 @@ data class MainUiState(
     val isBluetoothEnabled: Boolean = false,
     val devices: List<BtDeviceItem> = emptyList(),
     val usbDevices: List<UsbPrinterDevice> = emptyList(),
+    val activeBtSessions: Map<String, ActiveBtSessionInfo> = emptyMap(),
     val isScanning: Boolean = false,
     val isCheckingStatus: Boolean = false,
     val hardwareStatus: M832Protocol.PrinterHardwareStatus? = null,
@@ -181,6 +190,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var mediaPreviewJob: Job? = null
     private var labelMakerPreviewJob: Job? = null
     private var lastAppliedStagedJobId: String? = null
+    @Volatile
+    private var activeDrainSkipSignal: CompletableDeferred<Unit>? = null
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
@@ -194,10 +205,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 applyStagedPrintJob(staged)
             }
         }
+        viewModelScope.launch {
+            transport.activeSessions.collect { sessions ->
+                _uiState.update { it.copy(activeBtSessions = sessions) }
+            }
+        }
     }
 
     override fun onCleared() {
         PrintExecutionHost.onCancelRequested = null
+        transport.disconnectAll()
         super.onCleared()
     }
 
@@ -323,7 +340,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteSavedPrinter(profileId: String) {
-        val targetName = _uiState.value.settings.savedPrinters.firstOrNull { it.id == profileId }?.name
+        val target = _uiState.value.settings.savedPrinters.firstOrNull { it.id == profileId }
+        val targetName = target?.name
+        target?.bluetoothMac?.takeIf { it.isNotBlank() }?.let { transport.disconnect(it) }
         updateSettings { settings ->
             val remaining = settings.savedPrinters.filterNot { it.id == profileId }
             val nextActive = if (settings.activePrinterId == profileId) remaining.firstOrNull()?.id else settings.activePrinterId
@@ -342,6 +361,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateActivePrinter(transform: (SavedPrinterProfile) -> SavedPrinterProfile) {
+        var macToDisconnect: String? = null
         updateSettings { settings ->
             val active = settings.activePrinter
             if (active == null) {
@@ -356,6 +376,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else {
                 val updated = transform(active)
+                if (active.keepConnected && !updated.keepConnected && !_uiState.value.printStatus.isPrinting) {
+                    macToDisconnect = active.bluetoothMac
+                }
                 settings.copy(
                     savedPrinters = settings.savedPrinters.map { if (it.id == active.id) updated else it },
                     activePrinterId = updated.id,
@@ -366,6 +389,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+        macToDisconnect?.takeIf { it.isNotBlank() }?.let { transport.disconnect(it) }
     }
 
     fun applyProtocolDefaultsToActivePrinter(family: ProtocolFamily) {
@@ -1528,7 +1552,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         profile = profile,
                         totalBytes = payload.size.toLong(),
                         jobLabel = "Feed Paper",
-                        drainOverride = 2
+                        drainOverride = 2,
+                        paperLengthMm = 0f,
+                        enableCompletionFence = false
                     ) { writeChunk -> writeChunk(payload) }
                 }
                 _uiState.update { it.copy(printStatus = PrintStatus(message = "Feed complete")) }
@@ -1536,6 +1562,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 appendLog("Feed error: ${t.message}")
                 _uiState.update { it.copy(printStatus = PrintStatus(message = "Error: ${t.message}")) }
             }
+        }
+    }
+
+    fun finishDrainNow() {
+        activeDrainSkipSignal?.complete(Unit)
+    }
+
+    fun disconnectBluetoothPrinter(macAddress: String? = null) {
+        val target = macAddress ?: _uiState.value.settings.activePrinter?.bluetoothMac
+        if (!target.isNullOrBlank()) {
+            transport.disconnect(target)
+            appendLog("Disconnected Bluetooth session ($target).")
+        } else {
+            transport.disconnectAll()
+            appendLog("Disconnected all active Bluetooth sessions.")
         }
     }
 
@@ -1589,6 +1630,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 profile = profile,
                                 totalBytes = totalBytes,
                                 jobLabel = stripLabel,
+                                paperLengthMm = BluetoothDrainPolicy.estimatePaperLengthMm(
+                                    totalDotLines = source.totalHeightDots,
+                                    dpi = profile.dpi,
+                                    feedUnits = profile.tearFeedUnits
+                                ),
                                 onProgress = if (linkedStagedJobId != null) {
                                     { stripFrac ->
                                         val overall = ((idx + stripFrac) / totalTiles.toFloat()).coerceIn(0f, 1f)
@@ -1698,6 +1744,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         profile = profile,
                         totalBytes = totalBytes,
                         jobLabel = jobLabel,
+                        paperLengthMm = BluetoothDrainPolicy.estimatePaperLengthMm(
+                            totalDotLines = source.pageHeightDots * totalPages,
+                            dpi = profile.dpi,
+                            feedUnits = perPageFeedUnits * totalPages
+                        ),
                         onProgress = if (linkedStagedJobId != null) {
                             { frac -> ThermalPrintJobBridge.updateProgress(frac) }
                         } else null
@@ -1753,6 +1804,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         totalBytes: Long,
         jobLabel: String,
         drainOverride: Int? = null,
+        paperLengthMm: Float = 0f,
+        enableCompletionFence: Boolean = true,
         onProgress: ((Float) -> Unit)? = null,
         produce: suspend (writeChunk: suspend (ByteArray) -> Unit) -> Unit
     ) {
@@ -1761,6 +1814,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             onProgress?.invoke(frac)
             PrintForegroundService.startOrUpdate(getApplication(), "Printing $jobLabel (${profile.name})", frac)
             _uiState.update {
+                val flowPaused = it.printStatus.isFlowPaused
                 it.copy(
                     printStatus = PrintStatus(
                         isPrinting = true,
@@ -1768,7 +1822,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         bytesSent = sent,
                         totalBytes = total,
                         kbPerSec = kbps,
-                        message = "Printing $jobLabel (${(frac * 100).toInt()}%)"
+                        isFlowPaused = flowPaused,
+                        message = if (flowPaused) {
+                            "Printer buffer full — waiting..."
+                        } else {
+                            "Printing $jobLabel (${(frac * 100).toInt()}%)"
+                        }
                     )
                 )
             }
@@ -1799,17 +1858,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-            transport.sendStream(
-                macAddress = mac,
-                transportMode = profile.transportMode,
-                totalEstimatedBytes = totalBytes,
-                pacingDelayMs = profile.pacingDelayMs,
-                drainSeconds = drainOverride ?: profile.disconnectTimeoutSec,
-                preferredBleCharHints = profile.bleCharHints,
-                onProgress = progressCb,
-                onLog = ::appendLog,
-                produceStream = produce
-            )
+            val skipSignal = CompletableDeferred<Unit>()
+            activeDrainSkipSignal = skipSignal
+            try {
+                transport.sendStream(
+                    macAddress = mac,
+                    transportMode = profile.transportMode,
+                    totalEstimatedBytes = totalBytes,
+                    pacingDelayMs = profile.pacingDelayMs,
+                    drainSeconds = drainOverride ?: profile.disconnectTimeoutSec,
+                    preferredBleCharHints = profile.bleCharHints,
+                    driver = profile.driver,
+                    paperLengthMm = paperLengthMm,
+                    autoDynamicDrain = if (drainOverride != null) false else profile.autoDynamicDrain,
+                    estimatedSpeedMmPerSec = profile.estimatedSpeedMmPerSec,
+                    keepConnected = profile.keepConnected,
+                    idleDisconnectMinutes = profile.idleDisconnectMinutes,
+                    enableCompletionFence = enableCompletionFence,
+                    skipDrainSignal = skipSignal,
+                    onFlowPauseChanged = { paused ->
+                        val msg = if (paused) "Printer buffer full — waiting for printer..." else "Resuming $jobLabel..."
+                        PrintForegroundService.startOrUpdate(
+                            getApplication(),
+                            "Printing $jobLabel (${profile.name})",
+                            _uiState.value.printStatus.progress,
+                            detailText = msg
+                        )
+                        _uiState.update { st ->
+                            st.copy(
+                                printStatus = st.printStatus.copy(
+                                    isFlowPaused = paused,
+                                    message = msg
+                                )
+                            )
+                        }
+                    },
+                    onDrainStatus = { drain ->
+                        val msg = if (drain.confirmedByPrinter) {
+                            "Printer confirmed finish • closing in ${drain.remainingSec}s"
+                        } else {
+                            "Draining printer buffer • ${drain.remainingSec}s remaining"
+                        }
+                        val drainFrac = ((drain.totalSec - drain.remainingSec).toFloat() / drain.totalSec.coerceAtLeast(1))
+                            .coerceIn(0f, 1f)
+                        PrintForegroundService.startOrUpdate(
+                            getApplication(),
+                            "Finishing $jobLabel (${profile.name})",
+                            drainFrac,
+                            detailText = msg
+                        )
+                        _uiState.update { st ->
+                            st.copy(
+                                printStatus = st.printStatus.copy(
+                                    isPrinting = true,
+                                    progress = drainFrac,
+                                    isDraining = true,
+                                    drainRemainingSec = drain.remainingSec,
+                                    drainTotalSec = drain.totalSec,
+                                    drainConfirmedByPrinter = drain.confirmedByPrinter,
+                                    message = msg
+                                )
+                            )
+                        }
+                    },
+                    onProgress = progressCb,
+                    onLog = ::appendLog,
+                    produceStream = produce
+                )
+            } finally {
+                if (activeDrainSkipSignal === skipSignal) {
+                    activeDrainSkipSignal = null
+                }
+            }
         }
     }
 

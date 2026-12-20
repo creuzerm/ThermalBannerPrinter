@@ -19,7 +19,7 @@
 | **Default Auto-Cut** | `AutoCutMode.DISABLED` | `supportsAutoCut = true` (templates like 80 mm set `PARTIAL`) |
 | **Gap / Black Mark** | `false` / `false` | Uses standard ESC/POS raster + feed + cut framing |
 | **Status Query** | Supported (`true`) | `DLE EOT 4` (`10 04 04`) roll paper sensor poll |
-| **Disconnect Drain** | `30` seconds | Configurable `0–60 s` |
+| **Disconnect Drain** | `30` s floor (`0–180 s`, auto-scaled up to `600 s`) | Transport appends `GS r 1` (`1D 72 01`) completion probe |
 | **BLE Char Hints** | `["ff02", "ae01", "2af1", "bef8d6c9"]` | Substring match on writable GATT characteristic UUIDs |
 
 ---
@@ -67,6 +67,7 @@ All integers (`xL/xH`, `yL/yH`) are unsigned 16-bit little-endian (`uint16 LE`).
   Scans returned bytes for the first byte `b` matching the ESC/POS real-time status signature `(b and 0x93) == 0x12`:
   - `paperOk = (b and 0x60) == 0` (e.g., `0x12` = paper present, `0x72` = paper out).
   - `batteryPercent`, `coverClosed`, and `overheat` remain `null` (not reported by `DLE EOT 4`).
+- **Transport Completion Probe (`buildCompletionFenceSequence`):** `1D 72 01` (`GS r 1` — FIFO-ordered status reply emitted by the Bluetooth transport after the raster stream). `isCompletionFenceReply()` accepts bytes matching `(b and 0x90) == 0x00` or `(b and 0x93) == 0x12`.
 
 ---
 

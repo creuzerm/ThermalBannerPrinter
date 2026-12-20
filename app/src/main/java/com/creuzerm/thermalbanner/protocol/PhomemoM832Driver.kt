@@ -141,6 +141,16 @@ object PhomemoM832Driver : ThermalProtocolDriver {
     override fun parseStatusResponse(bytes: ByteArray): M832Protocol.PrinterHardwareStatus =
         M832Protocol.parseStatusResponse(bytes)
 
+    override fun buildCompletionFenceSequence(): ByteArray = M832Protocol.buildStatusQueryOnly()
+
+    override fun isCompletionFenceReply(accumulatedPostStreamRx: ByteArray): Boolean {
+        val status = M832Protocol.parseStatusResponse(accumulatedPostStreamRx)
+        return status.batteryPercent != null ||
+            status.paperOk != null ||
+            status.coverClosed != null ||
+            status.overheat != null
+    }
+
     override suspend fun streamRasterJob(
         widthDots: Int,
         totalHeightDots: Int,

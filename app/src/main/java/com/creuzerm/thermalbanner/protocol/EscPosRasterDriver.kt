@@ -13,6 +13,7 @@ object EscPosRasterDriver : ThermalProtocolDriver {
     override val family: ProtocolFamily = ProtocolFamily.ESC_POS_RASTER
 
     private const val ESC: Byte = 0x1B
+    private const val GS: Byte = 0x1D
     private const val DLE: Byte = 0x10
     private const val EOT: Byte = 0x04
 
@@ -212,6 +213,15 @@ object EscPosRasterDriver : ThermalProtocolDriver {
             overheat = null,
             rawHex = rawHex
         )
+    }
+
+    override fun buildCompletionFenceSequence(): ByteArray = byteArrayOf(GS, 'r'.code.toByte(), 0x01)
+
+    override fun isCompletionFenceReply(accumulatedPostStreamRx: ByteArray): Boolean {
+        return accumulatedPostStreamRx.any { raw ->
+            val b = raw.toInt() and 0xFF
+            ((b and 0x90) == 0x00) || ((b and 0x93) == 0x12)
+        }
     }
 
     override suspend fun streamRasterJob(

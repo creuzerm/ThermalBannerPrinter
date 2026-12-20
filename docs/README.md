@@ -17,9 +17,9 @@ This directory defines the modular **driver specs** for Thermal Banner Printer (
 
 | Protocol Spec | `ProtocolFamily` | Default Spec | Driver Implementation |
 | :--- | :--- | :--- | :--- |
-| [1F 11 + GS v 0](protocols/1f11-gsv0.md) | `PHOMEMO_M832` | `300 DPI` • `2352 px` • `MSB_FIRST` • `8 s` drain | `PhomemoM832Driver` / `M832Protocol` |
-| [ESC/POS Raster (`GS v 0`)](protocols/escpos-gsv0.md) | `ESC_POS_RASTER` | `203 DPI` • `384 px` • `MSB_FIRST` • `30 s` drain | `EscPosRasterDriver` |
-| [Pocket BLE Framed (`51 78`)](protocols/ble-5178.md) | `CAT_BLE_5178` | `203 DPI` • `384 px` • `LSB_FIRST` • `30 s` drain | `CatBleProtocolDriver` |
+| [1F 11 + GS v 0](protocols/1f11-gsv0.md) | `PHOMEMO_M832` | `300 DPI` • `2352 px` • `MSB_FIRST` • `8 s` floor / `18 mm/s` | `PhomemoM832Driver` / `M832Protocol` |
+| [ESC/POS Raster (`GS v 0`)](protocols/escpos-gsv0.md) | `ESC_POS_RASTER` | `203 DPI` • `384 px` • `MSB_FIRST` • `30 s` floor / `15 mm/s` | `EscPosRasterDriver` |
+| [Pocket BLE Framed (`51 78`)](protocols/ble-5178.md) | `CAT_BLE_5178` | `203 DPI` • `384 px` • `LSB_FIRST` • `30 s` floor / `12 mm/s` | `CatBleProtocolDriver` |
 
 ## Transport Specs
 

@@ -19,7 +19,7 @@ Thank you for contributing! This project follows a **Test-Driven Development (TD
 
 1. Document the Protocol Spec and Device Definition under `docs/protocols/` and `docs/devices/`, and link them in [docs/README.md](docs/README.md).
 2. Implement `ThermalProtocolDriver` in `app/src/main/java/com/creuzerm/thermalbanner/protocol/`.
-3. Add the new family entry in `ProtocolFamily` (`ThermalProtocol.kt`) with default DPI, printhead dot width, bit order (`MSB_FIRST` / `LSB_FIRST`), drain timeout, and BLE characteristic hints.
+3. Add the new family entry in `ProtocolFamily` (`ThermalProtocol.kt`) with default DPI, printhead dot width, bit order (`MSB_FIRST` / `LSB_FIRST`), drain floor, default print speed (`mm/s`), BLE characteristic hints, and optional `parseFlowControlSignal` / `buildCompletionFenceSequence` / `isCompletionFenceReply` hooks.
 4. Register it in `DriverRegistry.kt` (`driverFor`, `templates`, and optional `detectProtocolForBluetoothName`).
 5. Add unit tests verifying header/footer bytes, raster packing, status parsing, and exact `estimateJobBytes` / `estimatePagedJobBytes` parity.
 

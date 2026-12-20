@@ -1,6 +1,7 @@
 package com.creuzerm.thermalbanner.data
 
 import android.content.Context
+import com.creuzerm.thermalbanner.bluetooth.BluetoothDrainPolicy
 import com.creuzerm.thermalbanner.bluetooth.TransportMode
 import com.creuzerm.thermalbanner.protocol.AutoCutMode
 import com.creuzerm.thermalbanner.protocol.BitOrder
@@ -125,6 +126,10 @@ data class SavedPrinterProfile(
     val headWidthDots: Int = protocolFamily.defaultHeadWidthDots,
     val activeRollWidthDots: Int = headWidthDots,
     val disconnectTimeoutSec: Int = protocolFamily.defaultDisconnectTimeoutSec,
+    val autoDynamicDrain: Boolean = true,
+    val estimatedSpeedMmPerSec: Int = protocolFamily.defaultEstimatedSpeedMmPerSec,
+    val keepConnected: Boolean = false,
+    val idleDisconnectMinutes: Int = 3,
     val autoCutMode: AutoCutMode = protocolFamily.defaultAutoCut,
     val bitOrderOverride: BitOrder? = null,
     val bleCharUuidHint: String? = null,
@@ -184,6 +189,10 @@ data class SavedPrinterProfile(
                 headWidthDots = template.headWidthDots,
                 activeRollWidthDots = template.headWidthDots,
                 disconnectTimeoutSec = template.disconnectTimeoutSec,
+                autoDynamicDrain = true,
+                estimatedSpeedMmPerSec = template.estimatedSpeedMmPerSec,
+                keepConnected = false,
+                idleDisconnectMinutes = 3,
                 autoCutMode = template.autoCutMode,
                 blockMode = template.blockMode
             )
@@ -208,6 +217,10 @@ data class SavedPrinterProfile(
                         put("headWidthDots", p.headWidthDots)
                         put("activeRollWidthDots", p.activeRollWidthDots)
                         put("disconnectTimeoutSec", p.disconnectTimeoutSec)
+                        put("autoDynamicDrain", p.autoDynamicDrain)
+                        put("estimatedSpeedMmPerSec", p.estimatedSpeedMmPerSec)
+                        put("keepConnected", p.keepConnected)
+                        put("idleDisconnectMinutes", p.idleDisconnectMinutes)
                         put("autoCutMode", p.autoCutMode.name)
                         put("bitOrderOverride", p.bitOrderOverride?.name ?: JSONObject.NULL)
                         put("bleCharUuidHint", p.bleCharUuidHint ?: JSONObject.NULL)
@@ -258,7 +271,14 @@ data class SavedPrinterProfile(
                                 dpi = dpi,
                                 headWidthDots = headDots,
                                 activeRollWidthDots = rollDots,
-                                disconnectTimeoutSec = o.optInt("disconnectTimeoutSec", family.defaultDisconnectTimeoutSec).coerceIn(0, 60),
+                                disconnectTimeoutSec = o.optInt("disconnectTimeoutSec", family.defaultDisconnectTimeoutSec)
+                                    .coerceIn(0, BluetoothDrainPolicy.MAX_MANUAL_DRAIN_SEC),
+                                autoDynamicDrain = o.optBoolean("autoDynamicDrain", true),
+                                estimatedSpeedMmPerSec = o.optInt("estimatedSpeedMmPerSec", family.defaultEstimatedSpeedMmPerSec)
+                                    .coerceIn(BluetoothDrainPolicy.MIN_SPEED_MM_PER_SEC, BluetoothDrainPolicy.MAX_SPEED_MM_PER_SEC),
+                                keepConnected = o.optBoolean("keepConnected", false),
+                                idleDisconnectMinutes = o.optInt("idleDisconnectMinutes", 3)
+                                    .coerceIn(BluetoothDrainPolicy.MIN_IDLE_MINUTES, BluetoothDrainPolicy.MAX_IDLE_MINUTES),
                                 autoCutMode = runCatching { AutoCutMode.valueOf(o.optString("autoCutMode")) }
                                     .getOrDefault(family.defaultAutoCut),
                                 bitOrderOverride = o.optString("bitOrderOverride", "").takeIf { it.isNotBlank() && it != "null" }?.let { rawOrder ->
@@ -305,6 +325,10 @@ data class DriverSettings(
     val pacingDelayMs: Long = 4L,
     val tearFeedUnits: Int = 3,
     val drainSeconds: Int = 8,
+    val autoDynamicDrain: Boolean = true,
+    val estimatedSpeedMmPerSec: Int = 18,
+    val keepConnected: Boolean = false,
+    val idleDisconnectMinutes: Int = 3,
     val cooldownEveryFeet: Int = 0,
     val cooldownSeconds: Int = 5,
     val pdfStitchTrimMargins: Boolean = true,
@@ -363,6 +387,18 @@ data class DriverSettings(
     val effectiveDisconnectTimeoutSec: Int
         get() = activePrinter?.disconnectTimeoutSec ?: drainSeconds
 
+    val effectiveAutoDynamicDrain: Boolean
+        get() = activePrinter?.autoDynamicDrain ?: autoDynamicDrain
+
+    val effectiveEstimatedSpeedMmPerSec: Int
+        get() = activePrinter?.estimatedSpeedMmPerSec ?: estimatedSpeedMmPerSec
+
+    val effectiveKeepConnected: Boolean
+        get() = activePrinter?.keepConnected ?: keepConnected
+
+    val effectiveIdleDisconnectMinutes: Int
+        get() = activePrinter?.idleDisconnectMinutes ?: idleDisconnectMinutes
+
     val effectiveAutoCutMode: AutoCutMode
         get() = activePrinter?.autoCutMode ?: AutoCutMode.DISABLED
 
@@ -408,7 +444,13 @@ class PrinterPrefs(context: Context) {
         val blockMode = enumValueOrDefault(prefs.getString("block_mode", null), BlockMode.SEAMLESS)
         val pacingDelayMs = prefs.getLong("pacing_delay_ms", 4L).coerceIn(0L, 30L)
         val tearFeedUnits = prefs.getInt("tear_feed_units", 3).coerceIn(0, 10)
-        val drainSeconds = prefs.getInt("drain_seconds", 8).coerceIn(0, 60)
+        val drainSeconds = prefs.getInt("drain_seconds", 8).coerceIn(0, BluetoothDrainPolicy.MAX_MANUAL_DRAIN_SEC)
+        val autoDynamicDrain = prefs.getBoolean("auto_dynamic_drain", true)
+        val estimatedSpeedMmPerSec = prefs.getInt("est_speed_mm_s", 18)
+            .coerceIn(BluetoothDrainPolicy.MIN_SPEED_MM_PER_SEC, BluetoothDrainPolicy.MAX_SPEED_MM_PER_SEC)
+        val keepConnected = prefs.getBoolean("keep_connected", false)
+        val idleDisconnectMinutes = prefs.getInt("idle_disconnect_min", 3)
+            .coerceIn(BluetoothDrainPolicy.MIN_IDLE_MINUTES, BluetoothDrainPolicy.MAX_IDLE_MINUTES)
         val cooldownEveryFeet = prefs.getInt("cooldown_every_feet", 0).coerceIn(0, 10)
         val cooldownSeconds = prefs.getInt("cooldown_seconds", 5).coerceIn(2, 15)
         val fanFoldMediaType = enumValueOrDefault(prefs.getString("fanfold_media_type", null), MediaType.BLACK_MARK)
@@ -437,6 +479,10 @@ class PrinterPrefs(context: Context) {
                 headWidthDots = headDots,
                 activeRollWidthDots = rollDots,
                 disconnectTimeoutSec = drainSeconds,
+                autoDynamicDrain = autoDynamicDrain,
+                estimatedSpeedMmPerSec = estimatedSpeedMmPerSec,
+                keepConnected = keepConnected,
+                idleDisconnectMinutes = idleDisconnectMinutes,
                 autoCutMode = detected.defaultAutoCut,
                 darkness = darkness,
                 ditherMode = ditherMode,
@@ -470,6 +516,10 @@ class PrinterPrefs(context: Context) {
             pacingDelayMs = pacingDelayMs,
             tearFeedUnits = tearFeedUnits,
             drainSeconds = drainSeconds,
+            autoDynamicDrain = autoDynamicDrain,
+            estimatedSpeedMmPerSec = estimatedSpeedMmPerSec,
+            keepConnected = keepConnected,
+            idleDisconnectMinutes = idleDisconnectMinutes,
             cooldownEveryFeet = cooldownEveryFeet,
             cooldownSeconds = cooldownSeconds,
             pdfStitchTrimMargins = prefs.getBoolean("pdf_stitch_trim", true),
@@ -503,6 +553,10 @@ class PrinterPrefs(context: Context) {
             .putLong("pacing_delay_ms", active?.pacingDelayMs ?: settings.pacingDelayMs)
             .putInt("tear_feed_units", active?.tearFeedUnits ?: settings.tearFeedUnits)
             .putInt("drain_seconds", active?.disconnectTimeoutSec ?: settings.drainSeconds)
+            .putBoolean("auto_dynamic_drain", active?.autoDynamicDrain ?: settings.autoDynamicDrain)
+            .putInt("est_speed_mm_s", active?.estimatedSpeedMmPerSec ?: settings.estimatedSpeedMmPerSec)
+            .putBoolean("keep_connected", active?.keepConnected ?: settings.keepConnected)
+            .putInt("idle_disconnect_min", active?.idleDisconnectMinutes ?: settings.idleDisconnectMinutes)
             .putInt("cooldown_every_feet", active?.cooldownEveryFeet ?: settings.cooldownEveryFeet)
             .putInt("cooldown_seconds", active?.cooldownSeconds ?: settings.cooldownSeconds)
             .putBoolean("pdf_stitch_trim", settings.pdfStitchTrimMargins)
