@@ -1,17 +1,23 @@
 package com.creuzerm.thermalbanner
 
+import android.graphics.Color
 import com.creuzerm.thermalbanner.data.CropPreset
+import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.NormalizedCrop
 import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PixelCropRect
+import com.creuzerm.thermalbanner.render.TextPassStyle
+import com.creuzerm.thermalbanner.render.buildBannerTextPasses
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
+import com.creuzerm.thermalbanner.render.computeBannerStrokeMetrics
 import com.creuzerm.thermalbanner.render.computeCroppedPixelRect
 import com.creuzerm.thermalbanner.render.computeFittedBounds
 import com.creuzerm.thermalbanner.render.computeSampleSize
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
 import com.creuzerm.thermalbanner.render.resolveStaticCrop
+import com.creuzerm.thermalbanner.render.styleTrackingBonus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -145,5 +151,66 @@ class MediaSizingAndBridgeTddTest {
         assertEquals(listOf(0, 1, 2, 3), computeTileIndices(verticalTiles = 9, printAllTiles = true, tileIndex = 0))
         assertEquals(listOf(2), computeTileIndices(verticalTiles = 4, printAllTiles = false, tileIndex = 2))
         assertEquals(listOf(3), computeTileIndices(verticalTiles = 4, printAllTiles = false, tileIndex = 10))
+    }
+
+    @Test
+    fun outlineTextPasses_usesOuterStrokePlusWhiteKnockoutFillToEliminateOverlappingContours() {
+        val solidMetrics = computeBannerStrokeMetrics(BannerTextStyle.SOLID, textSizePx = 800f)
+        val solidPasses = buildBannerTextPasses(BannerTextStyle.SOLID, textSizePx = 800f)
+        assertEquals(0f, solidMetrics.horizontalBleedPx, 0.001f)
+        assertEquals(0f, styleTrackingBonus(BannerTextStyle.SOLID), 0.001f)
+        assertEquals(1, solidPasses.size)
+        assertEquals(TextPassStyle.FILL, solidPasses[0].style)
+        assertEquals(Color.BLACK, solidPasses[0].colorArgb)
+        assertEquals(0f, solidPasses[0].strokeWidthPx, 0.001f)
+
+        val outlineMetrics = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 1000f)
+        val outlinePasses = buildBannerTextPasses(BannerTextStyle.OUTLINE, textSizePx = 1000f)
+        assertEquals(2, outlinePasses.size)
+        assertEquals(TextPassStyle.STROKE, outlinePasses[0].style)
+        assertEquals(Color.BLACK, outlinePasses[0].colorArgb)
+        assertTrue(outlinePasses[0].strokeWidthPx > 0f)
+        assertEquals(outlineMetrics.horizontalBleedPx * 2f, outlinePasses[0].strokeWidthPx, 0.001f)
+        assertEquals(TextPassStyle.FILL, outlinePasses[1].style)
+        assertEquals(Color.WHITE, outlinePasses[1].colorArgb)
+        assertEquals(0f, outlinePasses[1].strokeWidthPx, 0.001f)
+
+        val doubleMetrics = computeBannerStrokeMetrics(BannerTextStyle.DOUBLE_OUTLINE, textSizePx = 1000f)
+        val doublePasses = buildBannerTextPasses(BannerTextStyle.DOUBLE_OUTLINE, textSizePx = 1000f)
+        assertEquals(3, doublePasses.size)
+        assertEquals(TextPassStyle.STROKE, doublePasses[0].style)
+        assertEquals(Color.BLACK, doublePasses[0].colorArgb)
+        assertEquals(TextPassStyle.STROKE, doublePasses[1].style)
+        assertEquals(Color.WHITE, doublePasses[1].colorArgb)
+        assertEquals(TextPassStyle.FILL, doublePasses[2].style)
+        assertEquals(Color.BLACK, doublePasses[2].colorArgb)
+        assertTrue(doubleMetrics.outerStrokeWidthPx > doubleMetrics.innerGapStrokeWidthPx)
+        assertTrue(doubleMetrics.innerGapStrokeWidthPx > 0f)
+        assertEquals(doubleMetrics.outerStrokeWidthPx, doublePasses[0].strokeWidthPx, 0.001f)
+        assertEquals(doubleMetrics.innerGapStrokeWidthPx, doublePasses[1].strokeWidthPx, 0.001f)
+        assertEquals(0f, doublePasses[2].strokeWidthPx, 0.001f)
+    }
+
+    @Test
+    fun outlineStrokeMetrics_scalesCleanlyAcrossPocketWideAndMegaBanners() {
+        val pocket = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 55f, tiles = 1)
+        assertEquals(1.5f, pocket.horizontalBleedPx, 0.001f)
+        assertEquals(3.0f, pocket.outerStrokeWidthPx, 0.001f)
+
+        val wide = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 1675f, tiles = 1)
+        assertEquals(28f, wide.horizontalBleedPx, 0.001f)
+        assertEquals(56f, wide.outerStrokeWidthPx, 0.001f)
+
+        val mega2 = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 3400f, tiles = 2)
+        assertEquals(56f, mega2.horizontalBleedPx, 0.001f)
+        assertEquals(112f, mega2.outerStrokeWidthPx, 0.001f)
+
+        val mega3 = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 5200f, tiles = 3)
+        assertEquals(84f, mega3.horizontalBleedPx, 0.001f)
+        assertEquals(168f, mega3.outerStrokeWidthPx, 0.001f)
+
+        assertEquals(0f, styleTrackingBonus(BannerTextStyle.SOLID), 0.001f)
+        assertTrue(styleTrackingBonus(BannerTextStyle.OUTLINE) > 0f)
+        assertTrue(styleTrackingBonus(BannerTextStyle.DOUBLE_OUTLINE) > styleTrackingBonus(BannerTextStyle.OUTLINE))
     }
 }

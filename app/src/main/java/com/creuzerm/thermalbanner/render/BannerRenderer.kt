@@ -111,6 +111,94 @@ enum class BannerTextStyle(val displayName: String) {
     DOUBLE_OUTLINE("Bold Double Outline")
 }
 
+internal enum class TextPassStyle { STROKE, FILL }
+
+internal data class BannerStrokeMetrics(
+    val outerStrokeWidthPx: Float,
+    val innerGapStrokeWidthPx: Float,
+    val horizontalBleedPx: Float
+)
+
+internal data class BannerTextRenderPass(
+    val style: TextPassStyle,
+    val colorArgb: Int,
+    val strokeWidthPx: Float
+)
+
+internal fun styleTrackingBonus(style: BannerTextStyle): Float = when (style) {
+    BannerTextStyle.SOLID -> 0f
+    BannerTextStyle.OUTLINE -> 0.03f
+    BannerTextStyle.DOUBLE_OUTLINE -> 0.045f
+}
+
+internal fun computeBannerStrokeMetrics(
+    style: BannerTextStyle,
+    textSizePx: Float,
+    tiles: Int = 1
+): BannerStrokeMetrics {
+    val safeTiles = tiles.coerceIn(1, 3)
+    val safeSize = textSizePx.coerceAtLeast(1f)
+    return when (style) {
+        BannerTextStyle.SOLID -> BannerStrokeMetrics(0f, 0f, 0f)
+        BannerTextStyle.OUTLINE -> {
+            val visibleOutline = (safeSize * 0.025f).coerceIn(1.5f, 28f * safeTiles)
+            BannerStrokeMetrics(
+                outerStrokeWidthPx = visibleOutline * 2f,
+                innerGapStrokeWidthPx = 0f,
+                horizontalBleedPx = visibleOutline
+            )
+        }
+        BannerTextStyle.DOUBLE_OUTLINE -> {
+            val whiteGapVisible = (safeSize * 0.013f).coerceIn(1.5f, 14f * safeTiles)
+            val outerRingVisible = (safeSize * 0.015f).coerceIn(1.5f, 16f * safeTiles)
+            val totalBleed = whiteGapVisible + outerRingVisible
+            BannerStrokeMetrics(
+                outerStrokeWidthPx = totalBleed * 2f,
+                innerGapStrokeWidthPx = whiteGapVisible * 2f,
+                horizontalBleedPx = totalBleed
+            )
+        }
+    }
+}
+
+internal fun buildBannerTextPasses(
+    style: BannerTextStyle,
+    textSizePx: Float,
+    tiles: Int = 1
+): List<BannerTextRenderPass> {
+    val metrics = computeBannerStrokeMetrics(style, textSizePx, tiles)
+    return when (style) {
+        BannerTextStyle.SOLID -> listOf(
+            BannerTextRenderPass(TextPassStyle.FILL, Color.BLACK, 0f)
+        )
+        BannerTextStyle.OUTLINE -> listOf(
+            BannerTextRenderPass(TextPassStyle.STROKE, Color.BLACK, metrics.outerStrokeWidthPx),
+            BannerTextRenderPass(TextPassStyle.FILL, Color.WHITE, 0f)
+        )
+        BannerTextStyle.DOUBLE_OUTLINE -> listOf(
+            BannerTextRenderPass(TextPassStyle.STROKE, Color.BLACK, metrics.outerStrokeWidthPx),
+            BannerTextRenderPass(TextPassStyle.STROKE, Color.WHITE, metrics.innerGapStrokeWidthPx),
+            BannerTextRenderPass(TextPassStyle.FILL, Color.BLACK, 0f)
+        )
+    }
+}
+
+private fun applyBannerTextPass(paint: Paint, pass: BannerTextRenderPass) {
+    paint.color = pass.colorArgb
+    when (pass.style) {
+        TextPassStyle.STROKE -> {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = pass.strokeWidthPx
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.strokeCap = Paint.Cap.ROUND
+        }
+        TextPassStyle.FILL -> {
+            paint.style = Paint.Style.FILL
+            paint.strokeWidth = 0f
+        }
+    }
+}
+
 enum class BannerBorderStyle(val displayName: String) {
     NONE("No Border"),
     SINGLE_LINE("Solid Frame"),
@@ -158,12 +246,16 @@ class TextBannerSource(
 
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = config.font.typeface
-        letterSpacing = config.letterSpacing
+        letterSpacing = config.letterSpacing + styleTrackingBonus(config.textStyle)
         textAlign = Paint.Align.CENTER
+        hinting = Paint.HINTING_OFF
+        isSubpixelText = true
+        isLinearText = true
     }
 
     private val fittedTextSizePx: Float
     private val lineAdvancePx: Float
+    private val strokeMetrics: BannerStrokeMetrics
     override val totalHeightDots: Int
 
     init {
@@ -180,7 +272,8 @@ class TextBannerSource(
 
         if (!config.autoLength) {
             val targetLen = (config.fixedLengthFeet.coerceIn(0.5f, 32f) * 12f * dpi)
-            val usableLen = (targetLen - paddingPx * 2f).coerceAtLeast(100f)
+            val prelimBleed = computeBannerStrokeMetrics(config.textStyle, trialSize, tiles).horizontalBleedPx
+            val usableLen = (targetLen - paddingPx * 2f - borderInsetPx * 1.2f - prelimBleed * 2f).coerceAtLeast(100f)
             basePaint.textSize = trialSize
             val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(1f)
             if (maxLineW > usableLen) {
@@ -189,13 +282,15 @@ class TextBannerSource(
             fittedTextSizePx = trialSize.coerceAtLeast(18f)
             basePaint.textSize = fittedTextSizePx
             lineAdvancePx = fittedTextSizePx * lineSpacingFactor
+            strokeMetrics = computeBannerStrokeMetrics(config.textStyle, fittedTextSizePx, tiles)
             totalHeightDots = targetLen.roundToInt().coerceAtLeast(dpi)
         } else {
             fittedTextSizePx = trialSize.coerceAtLeast(18f)
             basePaint.textSize = fittedTextSizePx
             lineAdvancePx = fittedTextSizePx * lineSpacingFactor
+            strokeMetrics = computeBannerStrokeMetrics(config.textStyle, fittedTextSizePx, tiles)
             val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(100f)
-            val autoLen = (maxLineW + paddingPx * 2f + borderInsetPx * 1.2f)
+            val autoLen = (maxLineW + strokeMetrics.horizontalBleedPx * 2f + paddingPx * 2f + borderInsetPx * 1.2f)
                 .roundToInt()
                 .coerceIn(dpi, 32 * 12 * dpi)
             totalHeightDots = autoLen
@@ -286,39 +381,13 @@ class TextBannerSource(
         val firstBaseline = ((bannerCross - blockHeight) / 2f) - fm.ascent
         val centerX = bannerLen / 2f
 
-        for ((idx, line) in lines.withIndex()) {
-            if (line.isBlank()) continue
-            val y = firstBaseline + idx * lineAdvancePx
-            when (config.textStyle) {
-                BannerTextStyle.SOLID -> {
-                    paint.style = Paint.Style.FILL
-                    paint.color = Color.BLACK
-                    canvas.drawText(line, centerX, y, paint)
-                }
-
-                BannerTextStyle.OUTLINE -> {
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = (fittedTextSizePx * 0.032f).coerceIn(4f, 28f)
-                    paint.strokeJoin = Paint.Join.ROUND
-                    paint.color = Color.BLACK
-                    canvas.drawText(line, centerX, y, paint)
-                }
-
-                BannerTextStyle.DOUBLE_OUTLINE -> {
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeJoin = Paint.Join.ROUND
-                    paint.strokeWidth = (fittedTextSizePx * 0.06f).coerceIn(8f, 44f)
-                    paint.color = Color.BLACK
-                    canvas.drawText(line, centerX, y, paint)
-
-                    paint.strokeWidth = (fittedTextSizePx * 0.025f).coerceIn(3f, 20f)
-                    paint.color = Color.WHITE
-                    canvas.drawText(line, centerX, y, paint)
-
-                    paint.style = Paint.Style.FILL
-                    paint.color = Color.BLACK
-                    canvas.drawText(line, centerX, y, paint)
-                }
+        val passes = buildBannerTextPasses(config.textStyle, fittedTextSizePx, tiles)
+        for (pass in passes) {
+            applyBannerTextPass(paint, pass)
+            for ((idx, line) in lines.withIndex()) {
+                if (line.isBlank()) continue
+                val y = firstBaseline + idx * lineAdvancePx
+                canvas.drawText(line, centerX, y, paint)
             }
         }
     }
@@ -912,15 +981,25 @@ class CalibrationStripSource(
         }
         canvas.drawText(headerLine, w / 2f, h * 0.34f, titlePaint)
 
+        val testLabel = "BANNER TEST 123"
         val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
-            style = Paint.Style.STROKE
-            strokeWidth = (4f * scaleW).coerceIn(1.5f, 4f)
             textSize = (70f * scaleW).coerceIn(24f, 72f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = styleTrackingBonus(BannerTextStyle.OUTLINE)
             textAlign = Paint.Align.CENTER
+            hinting = Paint.HINTING_OFF
+            isSubpixelText = true
+            isLinearText = true
         }
-        canvas.drawText("BANNER TEST 123", w / 2f, h * 0.58f, outlinePaint)
+        val measuredTestLabel = outlinePaint.measureText(testLabel).coerceAtLeast(1f)
+        if (measuredTestLabel > w * 0.90f) {
+            outlinePaint.textSize *= (w * 0.90f) / measuredTestLabel
+        }
+        val passes = buildBannerTextPasses(BannerTextStyle.OUTLINE, outlinePaint.textSize, tiles = 1)
+        for (pass in passes) {
+            applyBannerTextPass(outlinePaint, pass)
+            canvas.drawText(testLabel, w / 2f, h * 0.58f, outlinePaint)
+        }
 
         val rampTop = h * 0.68f
         val rampBottom = h * 0.91f

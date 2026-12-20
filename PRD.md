@@ -4,12 +4,12 @@
 
 **Thermal Banner Printer is an Android System Print Driver first.** Its primary mission is to let users print reliably from **any third-party Android app** (Chrome, Gmail, Docs, Google Photos, PDF viewers, shipping/carrier apps) directly to portable and desktop direct-thermal printers through Android's native Print dialog and Share sheet.
 
-Existing manufacturer apps fail at this core workflow: they lock users inside single-vendor apps, force clunky export-and-reimport steps, strip-slice wide photos when invoked from `PrintHelper`, or impose artificial paper-length caps (e.g., ~118 inches in desktop GPDs).
+Existing manufacturer apps fail at this core workflow: they lock users inside single-vendor apps, force clunky export-and-reimport steps, strip-slice wide photos when invoked from `PrintHelper`, or impose artificial paper-length caps.
 
-**In-app printing utilities are secondary** value-add tools that provide capabilities vendor apps omit or restrict—most notably continuous panoramic banners up to `32 ft` and **multi-page Mega-Banner tiling (`1×`–`4×`) with optional cut marks**, alongside shipping-label auto-crop, a Quick Label Maker, and live 1-bit thermal preview controls.
+**In-app printing utilities are secondary** value-add tools that provide capabilities vendor apps omit or restrict—most notably continuous panoramic banners and **multi-page Mega-Banner tiling (`1×`–`n×`) with optional cut marks**, alongside shipping-label auto-crop, a Quick Label Maker, and live 1-bit thermal preview controls.
 
 Across both third-party printing and in-app tools, supported physical media spans:
-1. **Continuous Thermal Rolls** up to `8.5" × 32 ft` (plus `A4`, `110 mm`, `80 mm`, `57 mm`, and `53 mm` rolls).
+1. **Continuous Thermal Rolls** up to `8.5"`, `A4`, `110 mm`, `80 mm`, `57 mm`, and `53 mm` rolls.
 2. **Fan-Fold Sheets** (`8.5" × 11"` US Letter, `A4`, `4" × 6"` shipping labels).
 3. **Die-Cut & Black-Mark Labels** (notably `4" × 6"` shipping labels, `4" × 4"`, `3" × 2"`, `2" × 1"`, and custom sizes).
 
@@ -58,17 +58,19 @@ Toggling **Advanced Mode** unlocks full hardware, protocol, and transport overri
    - User taps **Print** in any third-party app (Chrome, Gmail, Google Photos, Drive, PDF viewer, shipping app) and selects a saved printer.
    - Standard `8.5" × 11"` remains the default `PrintAttributes` aspect ratio so `PrintHelper`-based apps (such as Google Photos) do not pre-slice wide images before handing off to the driver.
    - Selecting **Print** hands the job off to a focused **Print Preview & Adjust** sheet (with an `IMPORTANCE_HIGH` tap-to-open notification fallback when Android blocks background activity launches).
-   - In Easy Mode, the handoff sheet surfaces only essential job controls: live **1-Bit Thermal Preview**, **Paper/Label Preset or Auto-Crop** (e.g., `4" × 6"` shipping label crop from `8.5" × 11"` carrier PDFs), **Scale (`25%–150%`)**, **Banner Length (`0.25–32 ft`)**, **Darkness**, and one-tap **Print**.
+   - In Easy Mode, the handoff sheet surfaces only essential job controls: live **1-Bit Thermal Preview**, **Paper/Label Preset**, **Auto-Crop & Manual Crop**, **Scale/Zoom (`25%–150%`)**, **Banner Length**, **Darkness**, and one-tap **Print**.
    - Printing runs in a foreground service with wake lock and a live progress + **Cancel** notification so the user can immediately return to their previous app.
 2. **Android Share Sheet (`ACTION_SEND`):**
    - Sharing an image, panorama, PDF, or text directly to **Thermal Banner Printer** opens the same focused preview/adjust flow for 100% uncropped printing.
+3. **Scaling, Cropping, Zooming & Roll Pagination:**
+   - Unified layout controls allow users to scale, crop, zoom, and span content across multiple pages or continuous strips (adapted naturally for continuous thermal rolls as well as sheet and label media).
 
 ### 2.6 Secondary Journey — In-App Studio & Value-Add Utilities
 Offered as secondary tabs/tools for workflows vendor apps do not support well:
 - **Continuous & Multi-Page Mega-Banner Studio (Signature Feature):**
-  - **Text Banner Studio:** Auto-rotates multi-line text 90° across the roll width with **Solid**, **Hollow Outline**, and **Double Outline** styles (reducing solid-black thermal heat buildup), borders, and auto or fixed length (`1–32 ft`).
-  - **Image & PDF Banners:** Auto-rotates landscape graphics and stitches multi-page PDFs seamlessly up to `32 ft`.
-  - **Multi-Page Mega-Banner Tiling (`1×`–`4×`) with Optional Cut Marks:** Splits oversized banners into multiple `8.5"`-wide continuous strips (`17"`, `25.5"`, `34"`) for wall assembly, featuring **optional cut marks** (toggleable corner/edge trim crop marks and registration tick marks so users can trim margins cleanly and align adjoining strips accurately).
+  - **Text Banner Studio:** Auto-rotates multi-line text 90° across the roll width with **Solid**, **Hollow Outline**, and **Double Outline** styles rendered via clean merged-silhouette outer strokes (eliminating internal overlapping variable-font contour boxes while reducing solid-black thermal heat buildup), borders, and auto or fixed length.
+  - **Image & PDF Banners:** Auto-rotates landscape graphics and stitches multi-page PDFs seamlessly.
+  - **Multi-Page Mega-Banner Tiling (`1×`–`n×`) with Optional Cut Marks:** Splits oversized banners into multiple paper-width continuous strips (e.g., `8.5"`-wide strips assembling to `17"`, `25.5"`, `34"`, or wider) for wall assembly, featuring **optional cut marks** (toggleable corner/edge trim crop marks and registration tick marks so users can trim margins cleanly and align adjoining strips accurately).
 - **Fan-Fold & Shipping Label Toolkit:** Page-range filtering, reverse stacking order, `±10 mm` height trim calibration, carrier PDF crop presets, and crisp barcode thresholding.
 - **Quick Label Maker:** On-device QR, Wi-Fi QR, Code-128, Storage Bin, and Address label generator scaled to each printer's DPI.
 - **Print History:** Local recent-job log for one-tap re-printing.
@@ -98,8 +100,8 @@ To keep product requirements independent of specific printer models and wire enc
 - **Add / Switch / Remove Fleet:** Supports adding multiple printers (via Easy Mode curated templates or Advanced Mode custom profiles), switching the active printer, and removing saved printers with confirmation and clean `PrintService` updates.
 
 ### 4.3 Secondary — Continuous Banners & Multi-Page Mega-Banner Tiling
-- **Text, Image & PDF Banners:** Supports `0.25–32 ft` continuous streaming, `Solid` / `Hollow Outline` / `Double Outline` text styles, borders, and inter-page PDF margin trimming.
-- **Mega-Banner Tiling (`1×`–`4×`) & Optional Cut Marks:** Tiles oversized banners across `2`–`4` continuous strips with a toggle for **Cut Marks & Registration Ticks** along strip edges/corners for accurate trimming and multi-strip alignment.
+- **Text, Image & PDF Banners:** Supports continuous streaming, borders, inter-page PDF margin trimming, and `Solid` / `Hollow Outline` / `Double Outline` text styles. Outline modes render via multi-pass outer stroke plus interior knockout fill with unhinted subpixel alignment, optical letter-spacing compensation, and proportional stroke scaling across pocket, wide-format, and Mega-Banner strips (including the diagnostic calibration strip) so variable fonts never show internal overlapping box seams.
+- **Mega-Banner Tiling (`1×`–`n×`) & Optional Cut Marks:** Tiles oversized banners across `2`–`n` continuous strips with a toggle for **Cut Marks & Registration Ticks** along strip edges/corners for accurate trimming and multi-strip alignment.
 
 ### 4.4 Secondary — Fan-Fold Sheets & Shipping / Die-Cut Labels
 - **Fan-Fold Modes:** Supports `8.5" × 11"` US Letter, `A4`, and `4" × 6"` fan-fold labels using Black Mark or Plain Full-Sheet Padding sensor modes (per protocol spec) with `±10 mm` height trim calibration, page-range filtering (`"1-2, 4"`), and reverse stacking order.
@@ -122,6 +124,6 @@ To keep product requirements independent of specific printer models and wire enc
 - **Android Compatibility & Offline Privacy:** `minSdk = 26`, `targetSdk = 34`; handles Android 12+ Bluetooth (`BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`) and Android 13+ notification (`POST_NOTIFICATIONS`) runtime permissions; 100% local/offline (`INTERNET` permission omitted).
 
 ### CI/CD Quality & Testing Gates
-- **Tier 1 (Active CI Gates):** JVM TDD unit suite (protocol framing, band-boundary dithering for Floyd-Steinberg & Atkinson, non-byte-aligned widths, noisy/truncated status parsing, `ThermalPrintService` default-media anti-strip-slicing & printer-ID routing, `PrintHistoryStore` JSON/cap/dedup, media sizing, transport locking, brand-free templates), Android Lint (`lintDebug`), Debug + Release APK compilation (`assembleDebug`, `assembleRelease`), APK offline/manifest verification (confirming `android.permission.INTERNET` is absent and `BIND_PRINT_SERVICE` + `ACTION_SEND` are present), and `apksigner verify` on tagged releases.
+- **Tier 1 (Active CI Gates):** JVM TDD unit suite (protocol framing, band-boundary dithering for Floyd-Steinberg & Atkinson, non-byte-aligned widths, noisy/truncated status parsing, `ThermalPrintService` default-media anti-strip-slicing & printer-ID routing, `PrintHistoryStore` JSON/cap/dedup, media sizing, outline text render passes & stroke scaling, transport locking, brand-free templates), Android Lint (`lintDebug`), Debug + Release APK compilation (`assembleDebug`, `assembleRelease`), APK offline/manifest verification (confirming `android.permission.INTERNET` is absent and `BIND_PRINT_SERVICE` + `ACTION_SEND` are present), and `apksigner verify` on tagged releases.
 - **Tier 2 (Planned — Framework/Robolectric):** `ImageUriDecoder` fallback chain & EXIF rotation, renderer memory/output checks, and transport discovery/hint fakes.
 - **Tier 3 (Planned — Emulator Compose UI):** End-to-end Easy/Advanced onboarding, Add/Switch/Remove printer flows, and `ACTION_SEND` launch checks on API 34 emulator.
