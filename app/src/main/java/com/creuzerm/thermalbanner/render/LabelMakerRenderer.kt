@@ -9,6 +9,10 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.common.BitMatrix
+import com.creuzerm.thermalbanner.icons.IconLayoutMath
+import com.creuzerm.thermalbanner.icons.IconOverlay
+import com.creuzerm.thermalbanner.icons.IconSpriteCache
+import com.creuzerm.thermalbanner.icons.LabelIconSlot
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import kotlin.math.max
 import kotlin.math.min
@@ -32,7 +36,9 @@ data class LabelMakerConfig(
     val wifiSecurity: String = "WPA",
     val addressFrom: String = "Sender Name\n123 Main St\nSpringfield, US 12345",
     val addressTo: String = "Recipient Name\n456 Oak Ave\nAustin, TX 78701",
-    val includeBorder: Boolean = true
+    val includeBorder: Boolean = true,
+    val badgeIcon: LabelIconSlot? = null,
+    val overlays: List<IconOverlay> = emptyList()
 )
 
 object LabelBarcodeHelper {
@@ -104,6 +110,11 @@ class LabelMakerSource(
     override val outputWidthDots: Int = placement.outputWidthDots
     private val originX: Int = placement.originX
     override val pageCount: Int = 1
+    private val iconCache = IconSpriteCache()
+
+    override fun close() {
+        iconCache.close()
+    }
 
     override fun renderPageBand(pageIndex: Int, startY: Int, bandHeight: Int, bitmap: Bitmap) {
         val canvas = Canvas(bitmap)
@@ -263,6 +274,39 @@ class LabelMakerSource(
                 }
             }
         }
+
+        val badge = config.badgeIcon
+        if (badge != null) {
+            val badgeRect = IconLayoutMath.computeLabelBadgeRect(
+                template = config.template,
+                innerL = innerL,
+                innerT = innerT,
+                innerW = innerW,
+                innerH = innerH,
+                scaleFraction = badge.scaleFraction
+            )
+            val sprite = iconCache.getOrRender(
+                ref = badge.icon,
+                requestedSizePx = max(badgeRect.width, badgeRect.height).roundToInt(),
+                style = badge.thermalStyle
+            )
+            if (sprite != null) {
+                IconSpriteCache.drawSpriteInRect(
+                    canvas = canvas,
+                    sprite = sprite,
+                    dst = badgeRect,
+                    mirrorX = badge.mirrorHorizontal
+                )
+            }
+        }
+
+        drawIconOverlaysOnCanvas(
+            canvas = canvas,
+            canvasW = w,
+            canvasH = h,
+            overlays = config.overlays,
+            iconCache = iconCache
+        )
     }
 
     private fun drawFittedLine(

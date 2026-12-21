@@ -11,6 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
+import com.creuzerm.thermalbanner.icons.IconPickerTarget
+import com.creuzerm.thermalbanner.icons.IconPluginInfo
+import com.creuzerm.thermalbanner.icons.IconPluginRepository
 import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
 import com.creuzerm.thermalbanner.printservice.ThermalPrintService
 import com.creuzerm.thermalbanner.ui.MainViewModel
@@ -19,6 +22,7 @@ import com.creuzerm.thermalbanner.ui.ThermalBannerApp
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private var pendingIconTarget: IconPickerTarget = IconPickerTarget.TEXT_BANNER_LEFT
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -48,6 +52,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickLocalIconLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            viewModel.importIconForTarget(uri, pendingIconTarget)
+        }
+    }
+
+    private val pickPluginIconLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val parsed = IconPluginRepository.parsePickerResult(result.data)
+            if (parsed != null) {
+                viewModel.importIconForTarget(parsed.first, pendingIconTarget, parsed.second)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -70,7 +96,26 @@ class MainActivity : ComponentActivity() {
                     permissionLauncher.launch(ThermalBluetoothTransport.requiredPermissions())
                 },
                 onPickImage = { pickImageLauncher.launch(arrayOf("image/*")) },
-                onPickPdf = { pickPdfLauncher.launch(arrayOf("application/pdf")) }
+                onPickPdf = { pickPdfLauncher.launch(arrayOf("application/pdf")) },
+                onPickLocalIcon = { target ->
+                    pendingIconTarget = target
+                    pickLocalIconLauncher.launch(arrayOf("image/svg+xml", "image/png"))
+                },
+                onPickPluginIcon = { plugin, target ->
+                    pendingIconTarget = target
+                    val surface = when (target) {
+                        IconPickerTarget.TEXT_BANNER_LEFT,
+                        IconPickerTarget.TEXT_BANNER_RIGHT,
+                        IconPickerTarget.TEXT_BANNER_OVERLAY -> "TEXT_BANNER"
+                        IconPickerTarget.LABEL_BADGE,
+                        IconPickerTarget.LABEL_OVERLAY -> "LABEL_MAKER"
+                        IconPickerTarget.MEDIA_OVERLAY -> "IMAGE_BANNER"
+                    }
+                    val dpi = viewModel.uiState.value.settings.effectiveDpi
+                    pickPluginIconLauncher.launch(
+                        IconPluginRepository.buildPickerIntent(plugin, surface, dpi)
+                    )
+                }
             )
         }
     }
@@ -78,6 +123,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissionsAndDevices()
+        viewModel.refreshIconPlugins()
         if (ThermalPrintJobBridge.stagedJob.value != null) {
             ThermalPrintJobBridge.dismissHandoffNotification(this)
             viewModel.syncStagedPrintJob()

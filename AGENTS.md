@@ -20,6 +20,17 @@
 - Chain fallbacks: `openInputStream` + `BitmapFactory` → `openFileDescriptor("r")` + `BitmapFactory.decodeFileDescriptor` → API 28+ `ImageDecoder.decodeBitmap` (`decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE`). Use framework `android.media.ExifInterface` (`minSdk >= 24`).
 - Keep pure-Kotlin crop, scale (`25%–150%`), banner length (`0.25–32 ft`), and `1×–4×` poster-tiling math in `MediaSizingHelper`, covered by `MediaSizingAndBridgeTddTest`.
 
+## Bluetooth Drain, Flow Control & Persistent Sessions
+- Model new transport/protocol capabilities generically on `ThermalProtocolDriver` + `SavedPrinterProfile` with safe silent-firmware fallbacks—never hardcode single-model workarounds.
+- Emit end-of-job completion probes (`GS r 1`, `0xA3`, `1F 11 11`) strictly in `ThermalBluetoothTransport` after `produceStream` finishes—never inside `streamRasterJob` / `streamPagedJob` (preserves exact `estimateJobBytes` parity and USB OTG streams).
+- When parsing incoming `51 78` RX frames (`0xAE`, `0xA3`), never require direction byte `0x00` (printers commonly send `0x01`), and always bound mid-stream flow-control pauses (`MAX_FLOW_PAUSE_MS`) to prevent BLE deadlocks.
+- Keep pure-Kotlin length-scaled drain math (`0–180 s` floor, up to `600 s` auto-scaled) and `awaitSmartDrain` in `BluetoothDrainPolicy` (`BluetoothDrainAndFlowControlTddTest`); only retain `HeldSession` on clean completion when `keepConnected == true` (always evict/close on error or cancellation), and only auto-reconnect stale links on first-write `IOException` while `bytesSent == 0L`.
+- When protocol/transport capabilities, bounds, or method names change, audit **all** doc layers together (`docs/devices/`, `docs/protocols/`, `docs/transports/`, `docs/README.md`, `PRD.md`, `README.md`, `CONTRIBUTING.md`) for stale limits or symbols before committing.
+
+## Icon Plugin Contract & Hybrid Renderer
+- Keep `com.creuzerm.thermalbanner` strictly zero-`INTERNET` (enforced by CI `aapt2` gate); discover plugins via `<queries>` (`ACTION_ICON_PACK`, `ACTION_PICK_ICON`, `obtainium://`) and run `SvgSanitizer` (JAXP allowlist + Game-icons black-bg strip) on all SVG inputs.
+- Keep pure-Kotlin icon layout math, Obtainium deep-link encoding, and sanitization covered in `IconPluginAndLayoutTddTest`, and render bookends/badges/overlays inside the `256`-row band budget via bounded `IconSpriteCache`.
+
 ## Verification & Obtainium Release Pipeline
 - Verify changes with `.\gradlew.bat clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped).
 - **When to Cut a Release (`v*` Tag):** Any commit since the latest `v*` tag that modifies shipped APK behavior (`app/src/main/`, `AndroidManifest.xml`, `build.gradle.kts`, or signing config) warrants a new annotated `v*` SemVer tag (`vX.Y.Z+1` patch for fixes/refactors, `vX.Y+1.0` minor for features) so Obtainium delivers the update. Docs, PRD, tests, and CI-only commits (`docs/`, `PRD.md`, `README.md`, `AGENTS.md`, `app/src/test/`, `.github/workflows/`) do not require a release on their own.

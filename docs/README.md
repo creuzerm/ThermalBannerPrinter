@@ -38,6 +38,12 @@ This directory defines the modular **driver specs** for Thermal Banner Printer (
 | [MX / GB / GT Pocket BLE Printers](devices/cat-pocket-ble.md) | [BLE 51 78](protocols/ble-5178.md) | [BLE](transports/ble-gatt.md) | `pocket_57mm_ble` |
 | [Generic ESC/POS Receipt & Label Printers](devices/generic-escpos.md) | [ESC/POS Raster](protocols/escpos-gsv0.md) | [SPP](transports/bluetooth-spp.md), [BLE](transports/ble-gatt.md), [USB OTG](transports/usb-otg.md) | `generic_58mm_escpos`, `generic_80mm_escpos`, `generic_4in_escpos` |
 
+## Plugin & Add-On Specs (`docs/plugins/`)
+
+| Spec | Scope | Target Package / Boundary |
+| :--- | :--- | :--- |
+| [Icon Plugin & Companion Architecture Spec](plugins/ICON_PLUGIN_SPEC.md) | Open `<queries>` / `ContentProvider` / `ACTION_PICK_ICON` plugin contract, Obtainium add-on deep links, hybrid SVG/PNG rendering, 8-library FTS4 companion, and pluggable LiteRT-LM / LAN AI inspector | `com.creuzerm.thermalbanner` ↔ `com.creuzerm.thermalbanner.icons` |
+
 ---
 
 ## Spec Conformance & Adding a New Printer

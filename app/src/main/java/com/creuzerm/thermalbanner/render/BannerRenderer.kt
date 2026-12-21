@@ -15,6 +15,11 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.creuzerm.thermalbanner.data.CropPreset
+import com.creuzerm.thermalbanner.icons.BannerIconSlot
+import com.creuzerm.thermalbanner.icons.IconLayoutMath
+import com.creuzerm.thermalbanner.icons.IconOverlay
+import com.creuzerm.thermalbanner.icons.IconRect
+import com.creuzerm.thermalbanner.icons.IconSpriteCache
 import com.creuzerm.thermalbanner.protocol.AutoCutMode
 import com.creuzerm.thermalbanner.protocol.BitOrder
 import com.creuzerm.thermalbanner.protocol.M832Protocol
@@ -98,11 +103,16 @@ suspend fun BandSource.streamToRaster(
     }
 }
 
-enum class BannerFont(val displayName: String, val typeface: Typeface) {
-    SANS_BOLD("Bold Sans", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)),
-    SERIF_BOLD("Bold Serif", Typeface.create(Typeface.SERIF, Typeface.BOLD)),
-    MONOSPACE_BOLD("Bold Mono", Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)),
-    CONDENSED_BOLD("Condensed", Typeface.create("sans-serif-condensed", Typeface.BOLD))
+enum class BannerFont(
+    val displayName: String,
+    typefaceFactory: () -> Typeface
+) {
+    SANS_BOLD("Bold Sans", { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }),
+    SERIF_BOLD("Bold Serif", { Typeface.create(Typeface.SERIF, Typeface.BOLD) }),
+    MONOSPACE_BOLD("Bold Mono", { Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }),
+    CONDENSED_BOLD("Condensed", { Typeface.create("sans-serif-condensed", Typeface.BOLD) });
+
+    val typeface: Typeface by lazy(typefaceFactory)
 }
 
 enum class BannerTextStyle(val displayName: String) {
@@ -216,8 +226,19 @@ data class TextBannerConfig(
     val autoLength: Boolean = true,
     val fixedLengthFeet: Float = 4.0f,
     val verticalTiles: Int = 1,
-    val tileIndex: Int = 0
-)
+    val tileIndex: Int = 0,
+    val leftIcon: BannerIconSlot? = null,
+    val rightIcon: BannerIconSlot? = null,
+    val mirrorLeftToRight: Boolean = true,
+    val overlays: List<IconOverlay> = emptyList()
+) {
+    val effectiveRightIcon: BannerIconSlot?
+        get() = if (mirrorLeftToRight && leftIcon != null) {
+            leftIcon.copy(mirrorHorizontal = !leftIcon.mirrorHorizontal)
+        } else {
+            rightIcon
+        }
+}
 
 /**
  * Renders large horizontal banner text rotated 90 degrees clockwise across the roll
@@ -256,6 +277,7 @@ class TextBannerSource(
     private val fittedTextSizePx: Float
     private val lineAdvancePx: Float
     private val strokeMetrics: BannerStrokeMetrics
+    private val iconCache = IconSpriteCache()
     override val totalHeightDots: Int
 
     init {
@@ -270,10 +292,26 @@ class TextBannerSource(
         val totalGlyphSpan = singleGlyphHeight + (lineCount - 1) * trialSize * lineSpacingFactor
         trialSize *= (usableCrossHeight / totalGlyphSpan) * 0.94f
 
+        val prelimLen = if (!config.autoLength) {
+            (config.fixedLengthFeet.coerceIn(0.5f, 32f) * 12f * dpi)
+        } else {
+            (virtualCrossHeightDots * 4f)
+        }
+        val prelimBookends = IconLayoutMath.computeTextBannerBookendLayout(
+            bannerLenPx = prelimLen,
+            bannerCrossPx = virtualCrossHeightDots.toFloat(),
+            paddingPx = paddingPx,
+            borderInsetPx = borderInsetPx,
+            leftSlot = config.leftIcon,
+            effectiveRightSlot = config.effectiveRightIcon
+        )
+        val totalReservedBookendW = prelimBookends.reservedLeftPx + prelimBookends.reservedRightPx
+
         if (!config.autoLength) {
             val targetLen = (config.fixedLengthFeet.coerceIn(0.5f, 32f) * 12f * dpi)
             val prelimBleed = computeBannerStrokeMetrics(config.textStyle, trialSize, tiles).horizontalBleedPx
-            val usableLen = (targetLen - paddingPx * 2f - borderInsetPx * 1.2f - prelimBleed * 2f).coerceAtLeast(100f)
+            val usableLen = (targetLen - paddingPx * 2f - borderInsetPx * 1.2f - prelimBleed * 2f - totalReservedBookendW)
+                .coerceAtLeast(100f)
             basePaint.textSize = trialSize
             val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(1f)
             if (maxLineW > usableLen) {
@@ -290,11 +328,15 @@ class TextBannerSource(
             lineAdvancePx = fittedTextSizePx * lineSpacingFactor
             strokeMetrics = computeBannerStrokeMetrics(config.textStyle, fittedTextSizePx, tiles)
             val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(100f)
-            val autoLen = (maxLineW + strokeMetrics.horizontalBleedPx * 2f + paddingPx * 2f + borderInsetPx * 1.2f)
+            val autoLen = (maxLineW + strokeMetrics.horizontalBleedPx * 2f + paddingPx * 2f + borderInsetPx * 1.2f + totalReservedBookendW)
                 .roundToInt()
                 .coerceIn(dpi, 32 * 12 * dpi)
             totalHeightDots = autoLen
         }
+    }
+
+    override fun close() {
+        iconCache.close()
     }
 
     override fun renderBand(startY: Int, bandHeight: Int, bitmap: Bitmap) {
@@ -373,13 +415,22 @@ class TextBannerSource(
     private fun drawHorizontalBanner(canvas: Canvas, bannerLen: Float, bannerCross: Float) {
         drawBorder(canvas, bannerLen, bannerCross)
 
+        val bookendLayout = IconLayoutMath.computeTextBannerBookendLayout(
+            bannerLenPx = bannerLen,
+            bannerCrossPx = bannerCross,
+            paddingPx = paddingPx,
+            borderInsetPx = borderInsetPx,
+            leftSlot = config.leftIcon,
+            effectiveRightSlot = config.effectiveRightIcon
+        )
+
         val paint = Paint(basePaint).apply {
             textSize = fittedTextSizePx
         }
         val fm = paint.fontMetrics
         val blockHeight = (fm.descent - fm.ascent) + (lines.size - 1) * lineAdvancePx
         val firstBaseline = ((bannerCross - blockHeight) / 2f) - fm.ascent
-        val centerX = bannerLen / 2f
+        val centerX = bookendLayout.textCenterX
 
         val passes = buildBannerTextPasses(config.textStyle, fittedTextSizePx, tiles)
         for (pass in passes) {
@@ -390,6 +441,50 @@ class TextBannerSource(
                 canvas.drawText(line, centerX, y, paint)
             }
         }
+
+        val leftSlot = config.leftIcon
+        val leftRect = bookendLayout.leftSlotRect
+        if (leftSlot != null && leftRect != null) {
+            val sprite = iconCache.getOrRender(
+                ref = leftSlot.icon,
+                requestedSizePx = max(leftRect.width, leftRect.height).roundToInt(),
+                style = leftSlot.thermalStyle
+            )
+            if (sprite != null) {
+                IconSpriteCache.drawSpriteInRect(
+                    canvas = canvas,
+                    sprite = sprite,
+                    dst = leftRect,
+                    mirrorX = leftSlot.mirrorHorizontal
+                )
+            }
+        }
+
+        val rightSlot = config.effectiveRightIcon
+        val rightRect = bookendLayout.rightSlotRect
+        if (rightSlot != null && rightRect != null) {
+            val sprite = iconCache.getOrRender(
+                ref = rightSlot.icon,
+                requestedSizePx = max(rightRect.width, rightRect.height).roundToInt(),
+                style = rightSlot.thermalStyle
+            )
+            if (sprite != null) {
+                IconSpriteCache.drawSpriteInRect(
+                    canvas = canvas,
+                    sprite = sprite,
+                    dst = rightRect,
+                    mirrorX = rightSlot.mirrorHorizontal
+                )
+            }
+        }
+
+        drawIconOverlaysOnCanvas(
+            canvas = canvas,
+            canvasW = bannerLen,
+            canvasH = bannerCross,
+            overlays = config.overlays,
+            iconCache = iconCache
+        )
     }
 
     private fun drawBorder(canvas: Canvas, bannerLen: Float, bannerCross: Float) {
@@ -432,7 +527,8 @@ class ImageBannerSource(
     verticalTiles: Int = 1,
     tileIndex: Int = 0,
     override val dpi: Int = M832Protocol.DPI,
-    scalePercent: Int = 100
+    scalePercent: Int = 100,
+    private val overlays: List<IconOverlay> = emptyList()
 ) : BandSource {
 
     private val tiles: Int = verticalTiles.coerceIn(1, 4)
@@ -454,6 +550,7 @@ class ImageBannerSource(
     }
 
     private val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val iconCache = IconSpriteCache()
 
     override fun renderBand(startY: Int, bandHeight: Int, bitmap: Bitmap) {
         val canvas = Canvas(bitmap)
@@ -477,6 +574,31 @@ class ImageBannerSource(
             matrix.postScale(contentScale, sy, virtualCrossWidth / 2f, totalHeightDots / 2f)
         }
         canvas.drawBitmap(sourceBitmap, matrix, drawPaint)
+        if (overlays.isNotEmpty()) {
+            if (rotate90) {
+                canvas.save()
+                canvas.translate(virtualCrossWidth.toFloat(), 0f)
+                canvas.rotate(90f)
+                drawIconOverlaysOnCanvas(
+                    canvas = canvas,
+                    canvasW = totalHeightDots.toFloat(),
+                    canvasH = virtualCrossWidth.toFloat(),
+                    overlays = overlays,
+                    iconCache = iconCache
+                )
+                canvas.restore()
+            } else {
+                drawIconOverlaysInBand(
+                    canvas = canvas,
+                    canvasW = virtualCrossWidth.toFloat(),
+                    canvasH = totalHeightDots.toFloat(),
+                    bandStartY = startY,
+                    bandHeight = bandHeight,
+                    overlays = overlays,
+                    iconCache = iconCache
+                )
+            }
+        }
         canvas.restore()
     }
 
@@ -499,6 +621,7 @@ class ImageBannerSource(
                 m.postScale(sx, contentScale, outW / 2f, outH / 2f)
             }
             canvas.drawBitmap(sourceBitmap, m, drawPaint)
+            drawIconOverlaysOnCanvas(canvas, outW.toFloat(), outH.toFloat(), overlays, iconCache)
             drawPosterSeamGuides(canvas, outW, outH, tiles, horizontalSeams = true)
             return bmp
         } else {
@@ -516,12 +639,14 @@ class ImageBannerSource(
                 m.postScale(contentScale, sy, outW / 2f, outH / 2f)
             }
             canvas.drawBitmap(sourceBitmap, m, drawPaint)
+            drawIconOverlaysOnCanvas(canvas, outW.toFloat(), outH.toFloat(), overlays, iconCache)
             drawPosterSeamGuides(canvas, outW, outH, tiles, horizontalSeams = false)
             return bmp
         }
     }
 
     override fun close() {
+        iconCache.close()
         if (!sourceBitmap.isRecycled) {
             sourceBitmap.recycle()
         }
@@ -540,7 +665,8 @@ class ImageBannerSource(
             dpi: Int = M832Protocol.DPI,
             scalePercent: Int = 100,
             cropPreset: CropPreset = CropPreset.FULL_PAGE,
-            manualCrop: ManualCropRect = ManualCropRect()
+            manualCrop: ManualCropRect = ManualCropRect(),
+            overlays: List<IconOverlay> = emptyList()
         ): ImageBannerSource = withContext(Dispatchers.IO) {
             val decoded = ImageUriDecoder.decodeRawAndOrientation(resolver, uri, maxSourceDimension)
             val orientation = decoded.orientation
@@ -572,7 +698,8 @@ class ImageBannerSource(
                 verticalTiles = verticalTiles,
                 tileIndex = tileIndex,
                 dpi = dpi,
-                scalePercent = scalePercent
+                scalePercent = scalePercent,
+                overlays = overlays
             )
         }
 
@@ -608,7 +735,8 @@ class PdfBannerSource(
     verticalTiles: Int = 1,
     tileIndex: Int = 0,
     val cropPreset: CropPreset = CropPreset.FULL_PAGE,
-    manualCrop: ManualCropRect = ManualCropRect()
+    manualCrop: ManualCropRect = ManualCropRect(),
+    private val overlays: List<IconOverlay> = emptyList()
 ) : BandSource {
 
     private data class PageLayout(
@@ -626,6 +754,7 @@ class PdfBannerSource(
 
     private val lock = Any()
     private val renderer = PdfRenderer(pfd)
+    private val iconCache = IconSpriteCache()
     private val tiles: Int = verticalTiles.coerceIn(1, 4)
     private val activeTile: Int = tileIndex.coerceIn(0, tiles - 1)
     private val virtualCrossWidth: Int = widthDots * tiles
@@ -768,6 +897,20 @@ class PdfBannerSource(
                     }
                 }
             }
+            if (overlays.isNotEmpty()) {
+                canvas.save()
+                canvas.translate(pageOriginX, -startY.toFloat())
+                drawIconOverlaysInBand(
+                    canvas = canvas,
+                    canvasW = virtualCrossWidth.toFloat(),
+                    canvasH = totalHeightDots.toFloat(),
+                    bandStartY = startY,
+                    bandHeight = bandHeight,
+                    overlays = overlays,
+                    iconCache = iconCache
+                )
+                canvas.restore()
+            }
         }
     }
 
@@ -815,6 +958,7 @@ class PdfBannerSource(
                     }
                 }
             }
+            drawIconOverlaysOnCanvas(canvas, previewW.toFloat(), previewH.toFloat(), overlays, iconCache)
             drawPosterSeamGuides(canvas, previewW, previewH, tiles, horizontalSeams = false)
         }
         return bmp
@@ -822,6 +966,7 @@ class PdfBannerSource(
 
     override fun close() {
         synchronized(lock) {
+            iconCache.close()
             runCatching { renderer.close() }
             runCatching { pfd.close() }
         }
@@ -872,6 +1017,75 @@ class PdfBannerSource(
         } finally {
             thumb.recycle()
         }
+    }
+}
+
+internal fun drawIconOverlaysOnCanvas(
+    canvas: Canvas,
+    canvasW: Float,
+    canvasH: Float,
+    overlays: List<IconOverlay>,
+    iconCache: IconSpriteCache
+) {
+    if (overlays.isEmpty() || canvasW <= 0f || canvasH <= 0f) return
+    for (overlay in overlays) {
+        val box = IconLayoutMath.computeOverlayBox(canvasW, canvasH, overlay)
+        val sprite = iconCache.getOrRender(
+            ref = overlay.icon,
+            requestedSizePx = max(box.width, box.height).roundToInt(),
+            style = overlay.thermalStyle
+        ) ?: continue
+        val dst = IconRect(
+            left = box.centerX - box.width / 2f,
+            top = box.centerY - box.height / 2f,
+            right = box.centerX + box.width / 2f,
+            bottom = box.centerY + box.height / 2f
+        )
+        IconSpriteCache.drawSpriteInRect(
+            canvas = canvas,
+            sprite = sprite,
+            dst = dst,
+            rotationDeg = box.rotationDeg,
+            mirrorX = overlay.mirrorHorizontal,
+            mirrorY = overlay.mirrorVertical
+        )
+    }
+}
+
+internal fun drawIconOverlaysInBand(
+    canvas: Canvas,
+    canvasW: Float,
+    canvasH: Float,
+    bandStartY: Int,
+    bandHeight: Int,
+    overlays: List<IconOverlay>,
+    iconCache: IconSpriteCache
+) {
+    if (overlays.isEmpty() || canvasW <= 0f || canvasH <= 0f) return
+    for (overlay in overlays) {
+        val box = IconLayoutMath.computeOverlayBox(canvasW, canvasH, overlay)
+        if (!IconLayoutMath.rectIntersectsBand(box.boundingTop, box.boundingBottom, bandStartY, bandHeight)) {
+            continue
+        }
+        val sprite = iconCache.getOrRender(
+            ref = overlay.icon,
+            requestedSizePx = max(box.width, box.height).roundToInt(),
+            style = overlay.thermalStyle
+        ) ?: continue
+        val dst = IconRect(
+            left = box.centerX - box.width / 2f,
+            top = box.centerY - box.height / 2f,
+            right = box.centerX + box.width / 2f,
+            bottom = box.centerY + box.height / 2f
+        )
+        IconSpriteCache.drawSpriteInRect(
+            canvas = canvas,
+            sprite = sprite,
+            dst = dst,
+            rotationDeg = box.rotationDeg,
+            mirrorX = overlay.mirrorHorizontal,
+            mirrorY = overlay.mirrorVertical
+        )
     }
 }
 

@@ -1,0 +1,147 @@
+package com.creuzerm.thermalbanner.icons
+
+import org.json.JSONObject
+import java.net.URLEncoder
+
+enum class IconThermalStyle(val displayName: String) {
+    SOLID("Solid"),
+    OUTLINE("Hollow Outline"),
+    INVERT("Invert Badge")
+}
+
+enum class IconPickerTarget {
+    TEXT_BANNER_LEFT,
+    TEXT_BANNER_RIGHT,
+    TEXT_BANNER_OVERLAY,
+    LABEL_BADGE,
+    LABEL_OVERLAY,
+    MEDIA_OVERLAY
+}
+
+data class CachedIconRef(
+    val iconId: String,
+    val localFilePath: String,
+    val mimeType: String,
+    val displayName: String,
+    val sourceLibrary: String = "local",
+    val author: String? = null,
+    val license: String? = null,
+    val sourceUrl: String? = null
+) {
+    val isSvg: Boolean
+        get() = mimeType.contains("svg", ignoreCase = true) ||
+            localFilePath.endsWith(".svg", ignoreCase = true)
+}
+
+data class BannerIconSlot(
+    val icon: CachedIconRef,
+    val thermalStyle: IconThermalStyle = IconThermalStyle.SOLID,
+    val mirrorHorizontal: Boolean = false,
+    val scaleFraction: Float = 0.78f
+)
+
+data class LabelIconSlot(
+    val icon: CachedIconRef,
+    val thermalStyle: IconThermalStyle = IconThermalStyle.SOLID,
+    val mirrorHorizontal: Boolean = false,
+    val scaleFraction: Float = 0.22f
+)
+
+data class IconOverlay(
+    val id: String,
+    val icon: CachedIconRef,
+    val normalizedX: Float = 0.5f,
+    val normalizedY: Float = 0.5f,
+    val scaleFraction: Float = 0.25f,
+    val rotationDeg: Float = 0f,
+    val thermalStyle: IconThermalStyle = IconThermalStyle.SOLID,
+    val mirrorHorizontal: Boolean = false,
+    val mirrorVertical: Boolean = false
+)
+
+data class IconPluginInfo(
+    val packageName: String,
+    val authority: String?,
+    val pickerActivityClass: String?,
+    val packId: String,
+    val displayName: String,
+    val version: String,
+    val description: String,
+    val iconCount: Int,
+    val supportsSvg: Boolean,
+    val supportsPng: Boolean,
+    val requiresInternet: Boolean
+)
+
+data class CuratedAddonEntry(
+    val id: String,
+    val name: String,
+    val author: String,
+    val repoUrl: String,
+    val releasesUrl: String,
+    val description: String,
+    val requiresInternet: Boolean
+)
+
+data class IconImportMeta(
+    val iconId: String? = null,
+    val displayName: String? = null,
+    val sourceLibrary: String = "local",
+    val author: String? = null,
+    val license: String? = null,
+    val sourceUrl: String? = null,
+    val recommendedInvert: Boolean = false,
+    val recommendedStyle: String? = null
+)
+
+object IconPluginContract {
+    const val ACTION_ICON_PACK = "com.creuzerm.thermalbanner.ACTION_ICON_PACK"
+    const val ACTION_PICK_ICON = "com.creuzerm.thermalbanner.ACTION_PICK_ICON"
+    const val META_PACK_AUTHORITY = "com.creuzerm.thermalbanner.ICON_PACK_AUTHORITY"
+
+    const val EXTRA_TARGET_SURFACE = "com.creuzerm.thermalbanner.extra.TARGET_SURFACE"
+    const val EXTRA_TARGET_DPI = "com.creuzerm.thermalbanner.extra.TARGET_DPI"
+    const val EXTRA_PREFERRED_FORMAT = "com.creuzerm.thermalbanner.extra.PREFERRED_FORMAT"
+
+    const val EXTRA_ICON_ID = "com.creuzerm.thermalbanner.extra.ICON_ID"
+    const val EXTRA_DISPLAY_NAME = "com.creuzerm.thermalbanner.extra.DISPLAY_NAME"
+    const val EXTRA_SOURCE_LIBRARY = "com.creuzerm.thermalbanner.extra.SOURCE_LIBRARY"
+    const val EXTRA_AUTHOR = "com.creuzerm.thermalbanner.extra.AUTHOR"
+    const val EXTRA_LICENSE = "com.creuzerm.thermalbanner.extra.LICENSE"
+    const val EXTRA_SOURCE_URL = "com.creuzerm.thermalbanner.extra.SOURCE_URL"
+    const val EXTRA_RECOMMENDED_INVERT = "com.creuzerm.thermalbanner.extra.RECOMMENDED_INVERT"
+    const val EXTRA_RECOMMENDED_STYLE = "com.creuzerm.thermalbanner.extra.RECOMMENDED_STYLE"
+
+    val CURATED_ADDONS: List<CuratedAddonEntry> = listOf(
+        CuratedAddonEntry(
+            id = "com.creuzerm.thermalbanner.icons",
+            name = "Thermal Banner Icons (Companion)",
+            author = "creuzerm",
+            repoUrl = "https://github.com/creuzerm/ThermalBannerIcons",
+            releasesUrl = "https://github.com/creuzerm/ThermalBannerIcons/releases/latest",
+            description = "30,000+ searchable icons across 8 open-source libraries, on-demand SVG fetch, local cache, and optional on-device AI printability inspector.",
+            requiresInternet = true
+        )
+    )
+
+    fun buildObtainiumDeepLink(addon: CuratedAddonEntry): String {
+        val json = JSONObject().apply {
+            put("id", addon.id)
+            put("url", addon.repoUrl)
+            put("author", addon.author)
+            put("name", addon.name)
+        }.toString()
+        val encoded = URLEncoder.encode(json, Charsets.UTF_8.name()).replace("+", "%20")
+        return "obtainium://app/$encoded"
+    }
+
+    fun parseRecommendedStyle(raw: String?, recommendedInvert: Boolean): IconThermalStyle {
+        val normalized = raw?.trim()?.uppercase()
+        return when (normalized) {
+            "OUTLINE" -> IconThermalStyle.OUTLINE
+            "INVERT" -> IconThermalStyle.INVERT
+            "SOLID" -> if (recommendedInvert) IconThermalStyle.INVERT else IconThermalStyle.SOLID
+            else -> if (recommendedInvert) IconThermalStyle.INVERT else IconThermalStyle.SOLID
+        }
+    }
+}

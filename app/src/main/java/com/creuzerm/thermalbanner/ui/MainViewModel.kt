@@ -20,6 +20,16 @@ import com.creuzerm.thermalbanner.data.PrintHistoryStore
 import com.creuzerm.thermalbanner.data.PrintJobKind
 import com.creuzerm.thermalbanner.data.PrinterPrefs
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
+import com.creuzerm.thermalbanner.icons.BannerIconSlot
+import com.creuzerm.thermalbanner.icons.IconImportMeta
+import com.creuzerm.thermalbanner.icons.IconLayoutMath
+import com.creuzerm.thermalbanner.icons.IconOverlay
+import com.creuzerm.thermalbanner.icons.IconPickerTarget
+import com.creuzerm.thermalbanner.icons.IconPluginContract
+import com.creuzerm.thermalbanner.icons.IconPluginInfo
+import com.creuzerm.thermalbanner.icons.IconPluginRepository
+import com.creuzerm.thermalbanner.icons.IconThermalStyle
+import com.creuzerm.thermalbanner.icons.LabelIconSlot
 import com.creuzerm.thermalbanner.printservice.StagedPrintJob
 import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
@@ -118,7 +128,8 @@ data class MediaSelectionState(
     val pageHeightInches: Float = 0f,
     val pageCount: Int = 0,
     val estimatedBytes: Long = 0L,
-    val error: String? = null
+    val error: String? = null,
+    val overlays: List<IconOverlay> = emptyList()
 )
 
 data class TextPreviewState(
@@ -161,13 +172,16 @@ data class MainUiState(
     val tabRedirectNonce: Long = 0L,
     val history: List<PrintHistoryEntry> = emptyList(),
     val printStatus: PrintStatus = PrintStatus(),
-    val logs: List<String> = emptyList()
+    val logs: List<String> = emptyList(),
+    val installedIconPlugins: List<IconPluginInfo> = emptyList(),
+    val iconStatusMessage: String? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = PrinterPrefs(application)
     private val historyStore = PrintHistoryStore(application)
+    private val iconRepo = IconPluginRepository(application)
     val transport = ThermalBluetoothTransport(application)
     val usbTransport = ThermalUsbTransport(application)
 
@@ -198,6 +212,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         PrintExecutionHost.onCancelRequested = { cancelPrint() }
         refreshPermissionsAndDevices()
+        refreshIconPlugins()
         scheduleTextPreview()
         scheduleLabelMakerPreview()
         viewModelScope.launch {
@@ -646,6 +661,136 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(labelMakerState = transform(state.labelMakerState))
         }
         scheduleLabelMakerPreview()
+    }
+
+    fun refreshIconPlugins() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val plugins = runCatching { iconRepo.discoverInstalledPlugins() }.getOrDefault(emptyList())
+            _uiState.update { it.copy(installedIconPlugins = plugins) }
+        }
+    }
+
+    fun clearIconStatusMessage() {
+        _uiState.update { it.copy(iconStatusMessage = null) }
+    }
+
+    fun importIconForTarget(
+        uri: Uri,
+        target: IconPickerTarget,
+        meta: IconImportMeta = IconImportMeta()
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                iconRepo.importFromUri(uri, meta)
+            }.onSuccess { cachedRef ->
+                val defaultStyle = IconPluginContract.parseRecommendedStyle(
+                    meta.recommendedStyle,
+                    meta.recommendedInvert
+                )
+                when (target) {
+                    IconPickerTarget.TEXT_BANNER_LEFT -> updateTextConfig { cfg ->
+                        cfg.copy(
+                            leftIcon = BannerIconSlot(
+                                icon = cachedRef,
+                                thermalStyle = defaultStyle,
+                                scaleFraction = cfg.leftIcon?.scaleFraction ?: 0.78f
+                            )
+                        )
+                    }
+                    IconPickerTarget.TEXT_BANNER_RIGHT -> updateTextConfig { cfg ->
+                        cfg.copy(
+                            mirrorLeftToRight = false,
+                            rightIcon = BannerIconSlot(
+                                icon = cachedRef,
+                                thermalStyle = defaultStyle,
+                                scaleFraction = cfg.rightIcon?.scaleFraction ?: 0.78f
+                            )
+                        )
+                    }
+                    IconPickerTarget.TEXT_BANNER_OVERLAY -> updateTextConfig { cfg ->
+                        val next = IconOverlay(
+                            id = UUID.randomUUID().toString(),
+                            icon = cachedRef,
+                            thermalStyle = defaultStyle
+                        )
+                        cfg.copy(overlays = cfg.overlays + next)
+                    }
+                    IconPickerTarget.LABEL_BADGE -> updateLabelMaker { lm ->
+                        lm.copy(
+                            config = lm.config.copy(
+                                badgeIcon = LabelIconSlot(
+                                    icon = cachedRef,
+                                    thermalStyle = defaultStyle,
+                                    scaleFraction = lm.config.badgeIcon?.scaleFraction ?: 0.22f
+                                )
+                            )
+                        )
+                    }
+                    IconPickerTarget.LABEL_OVERLAY -> updateLabelMaker { lm ->
+                        val next = IconOverlay(
+                            id = UUID.randomUUID().toString(),
+                            icon = cachedRef,
+                            scaleFraction = 0.28f,
+                            thermalStyle = defaultStyle
+                        )
+                        lm.copy(config = lm.config.copy(overlays = lm.config.overlays + next))
+                    }
+                    IconPickerTarget.MEDIA_OVERLAY -> updateMediaOptions { media ->
+                        val next = IconOverlay(
+                            id = UUID.randomUUID().toString(),
+                            icon = cachedRef,
+                            thermalStyle = defaultStyle
+                        )
+                        media.copy(overlays = media.overlays + next)
+                    }
+                }
+                _uiState.update { it.copy(iconStatusMessage = "Added icon: ${cachedRef.displayName}") }
+                appendLog("Loaded icon '${cachedRef.displayName}' (${cachedRef.sourceLibrary}) for $target")
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to load icon"
+                _uiState.update { it.copy(iconStatusMessage = msg) }
+                appendLog("Icon import error: $msg")
+            }
+        }
+    }
+
+    fun updateOverlayInTextBanner(updated: IconOverlay) {
+        val clamped = IconLayoutMath.clampOverlay(updated)
+        updateTextConfig { cfg ->
+            cfg.copy(overlays = cfg.overlays.map { if (it.id == clamped.id) clamped else it })
+        }
+    }
+
+    fun removeOverlayFromTextBanner(id: String) {
+        updateTextConfig { cfg ->
+            cfg.copy(overlays = cfg.overlays.filterNot { it.id == id })
+        }
+    }
+
+    fun updateOverlayInLabelMaker(updated: IconOverlay) {
+        val clamped = IconLayoutMath.clampOverlay(updated)
+        updateLabelMaker { lm ->
+            lm.copy(config = lm.config.copy(overlays = lm.config.overlays.map { if (it.id == clamped.id) clamped else it }))
+        }
+    }
+
+    fun removeOverlayFromLabelMaker(id: String) {
+        updateLabelMaker { lm ->
+            lm.copy(config = lm.config.copy(overlays = lm.config.overlays.filterNot { it.id == id }))
+        }
+    }
+
+    fun updateOverlayInMedia(updated: IconOverlay) {
+        val clamped = IconLayoutMath.clampOverlay(updated)
+        updateMediaOptions { media ->
+            media.copy(overlays = media.overlays.map { if (it.id == clamped.id) clamped else it })
+        }
+    }
+
+    fun removeOverlayFromMedia(id: String) {
+        updateMediaOptions { media ->
+            media.copy(overlays = media.overlays.filterNot { it.id == id })
+        }
     }
 
     fun requestTab(tabIndex: Int) {
@@ -1183,7 +1328,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 verticalTiles = media.verticalTiles,
                 tileIndex = tileIdx,
                 cropPreset = media.cropPreset,
-                manualCrop = media.manualCrop
+                manualCrop = media.manualCrop,
+                overlays = media.overlays
             )
         } else {
             ImageBannerSource.fromUri(
@@ -1197,7 +1343,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 dpi = dpi,
                 scalePercent = media.scalePercent,
                 cropPreset = media.cropPreset,
-                manualCrop = media.manualCrop
+                manualCrop = media.manualCrop,
+                overlays = media.overlays
             )
         }
     }

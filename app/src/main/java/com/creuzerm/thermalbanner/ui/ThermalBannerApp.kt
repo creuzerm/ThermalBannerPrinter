@@ -102,6 +102,8 @@ import com.creuzerm.thermalbanner.data.CropPreset
 import com.creuzerm.thermalbanner.data.DriverSettings
 import com.creuzerm.thermalbanner.data.PrintHistoryEntry
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
+import com.creuzerm.thermalbanner.icons.IconPickerTarget
+import com.creuzerm.thermalbanner.icons.IconPluginInfo
 import com.creuzerm.thermalbanner.protocol.AutoCutMode
 import com.creuzerm.thermalbanner.protocol.BitOrder
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
@@ -140,13 +142,24 @@ fun ThermalBannerApp(
     initialTab: Int = 0,
     onRequestBtPermissions: () -> Unit,
     onPickImage: () -> Unit,
-    onPickPdf: () -> Unit
+    onPickPdf: () -> Unit,
+    onPickLocalIcon: (IconPickerTarget) -> Unit,
+    onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
     var handledRedirectNonce by rememberSaveable { mutableLongStateOf(0L) }
     var showPrinterMenu by remember { mutableStateOf(false) }
+    var showIconAddOnsDialog by remember { mutableStateOf(false) }
     val activePrinter = state.settings.activePrinter
+
+    if (showIconAddOnsDialog) {
+        IconAddOnsDialog(
+            installedPlugins = state.installedIconPlugins,
+            onRefreshPlugins = viewModel::refreshIconPlugins,
+            onDismiss = { showIconAddOnsDialog = false }
+        )
+    }
 
     LaunchedEffect(state.tabRedirectNonce) {
         val targetTab = state.requestedTab
@@ -324,6 +337,11 @@ fun ThermalBannerApp(
                         state = state,
                         onUpdateText = viewModel::updateTextConfig,
                         onUpdateTextState = viewModel::updateTextState,
+                        onPickLocalIcon = onPickLocalIcon,
+                        onPickPluginIcon = onPickPluginIcon,
+                        onUpdateOverlay = viewModel::updateOverlayInTextBanner,
+                        onRemoveOverlay = viewModel::removeOverlayFromTextBanner,
+                        onOpenAddOns = { showIconAddOnsDialog = true },
                         onPrint = viewModel::printTextBanner,
                         onGoToPrinter = { selectedTab = 3 }
                     )
@@ -334,6 +352,11 @@ fun ThermalBannerApp(
                         onSetPrintMode = viewModel::setPrintMode,
                         onUpdateMedia = viewModel::updateMediaOptions,
                         onUpdateActivePrinter = viewModel::updateActivePrinter,
+                        onPickLocalIcon = onPickLocalIcon,
+                        onPickPluginIcon = onPickPluginIcon,
+                        onUpdateOverlay = viewModel::updateOverlayInMedia,
+                        onRemoveOverlay = viewModel::removeOverlayFromMedia,
+                        onOpenAddOns = { showIconAddOnsDialog = true },
                         onCancelStagedJob = viewModel::cancelStagedPrintJob,
                         onPrint = viewModel::printMediaBanner,
                         onGoToPrinter = { selectedTab = 3 }
@@ -341,6 +364,11 @@ fun ThermalBannerApp(
                     2 -> LabelMakerTab(
                         state = state,
                         onUpdateLabelMaker = viewModel::updateLabelMaker,
+                        onPickLocalIcon = onPickLocalIcon,
+                        onPickPluginIcon = onPickPluginIcon,
+                        onUpdateOverlay = viewModel::updateOverlayInLabelMaker,
+                        onRemoveOverlay = viewModel::removeOverlayFromLabelMaker,
+                        onOpenAddOns = { showIconAddOnsDialog = true },
                         onPrint = viewModel::printLabelMaker,
                         onGoToPrinter = { selectedTab = 3 }
                     )
@@ -370,7 +398,8 @@ fun ThermalBannerApp(
                         onUpdateSettings = viewModel::updateSettings,
                         onUpdateActivePrinter = viewModel::updateActivePrinter,
                         onAddCustomPreset = viewModel::addCustomPreset,
-                        onDeleteCustomPreset = viewModel::deleteCustomPreset
+                        onDeleteCustomPreset = viewModel::deleteCustomPreset,
+                        onOpenAddOns = { showIconAddOnsDialog = true }
                     )
                 }
             }
@@ -457,6 +486,11 @@ private fun TextBannerTab(
     state: MainUiState,
     onUpdateText: ((com.creuzerm.thermalbanner.render.TextBannerConfig) -> com.creuzerm.thermalbanner.render.TextBannerConfig) -> Unit,
     onUpdateTextState: ((TextPreviewState) -> TextPreviewState) -> Unit,
+    onPickLocalIcon: (IconPickerTarget) -> Unit,
+    onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit,
+    onUpdateOverlay: (com.creuzerm.thermalbanner.icons.IconOverlay) -> Unit,
+    onRemoveOverlay: (String) -> Unit,
+    onOpenAddOns: () -> Unit,
     onPrint: () -> Unit,
     onGoToPrinter: () -> Unit
 ) {
@@ -657,6 +691,26 @@ private fun TextBannerTab(
             )
         }
 
+        SmartBannerIconsSection(
+            config = cfg,
+            installedPlugins = state.installedIconPlugins,
+            onUpdateText = onUpdateText,
+            onPickLocalIcon = onPickLocalIcon,
+            onPickPluginIcon = onPickPluginIcon,
+            onOpenAddOns = onOpenAddOns
+        )
+
+        StickerOverlaysSection(
+            overlays = cfg.overlays,
+            target = IconPickerTarget.TEXT_BANNER_OVERLAY,
+            installedPlugins = state.installedIconPlugins,
+            onPickLocalIcon = onPickLocalIcon,
+            onPickPluginIcon = onPickPluginIcon,
+            onUpdateOverlay = onUpdateOverlay,
+            onRemoveOverlay = onRemoveOverlay,
+            onOpenAddOns = onOpenAddOns
+        )
+
         if (!hasTransport) {
             OutlinedButton(onClick = onGoToPrinter, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Bluetooth, null)
@@ -714,6 +768,11 @@ private fun MediaBannerTab(
     onSetPrintMode: (M832Protocol.MediaCategory) -> Unit,
     onUpdateMedia: ((MediaSelectionState) -> MediaSelectionState) -> Unit,
     onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
+    onPickLocalIcon: (IconPickerTarget) -> Unit,
+    onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit,
+    onUpdateOverlay: (com.creuzerm.thermalbanner.icons.IconOverlay) -> Unit,
+    onRemoveOverlay: (String) -> Unit,
+    onOpenAddOns: () -> Unit,
     onCancelStagedJob: () -> Unit,
     onPrint: () -> Unit,
     onGoToPrinter: () -> Unit
@@ -1304,6 +1363,19 @@ private fun MediaBannerTab(
                 )
             }
 
+            if (media.printMode == M832Protocol.MediaCategory.BANNER) {
+                StickerOverlaysSection(
+                    overlays = media.overlays,
+                    target = IconPickerTarget.MEDIA_OVERLAY,
+                    installedPlugins = state.installedIconPlugins,
+                    onPickLocalIcon = onPickLocalIcon,
+                    onPickPluginIcon = onPickPluginIcon,
+                    onUpdateOverlay = onUpdateOverlay,
+                    onRemoveOverlay = onRemoveOverlay,
+                    onOpenAddOns = onOpenAddOns
+                )
+            }
+
             if (!hasTransport) {
                 OutlinedButton(onClick = onGoToPrinter, modifier = Modifier.fillMaxWidth()) {
                     Text("Select a Printer First")
@@ -1344,6 +1416,11 @@ private fun MediaBannerTab(
 private fun LabelMakerTab(
     state: MainUiState,
     onUpdateLabelMaker: ((LabelMakerState) -> LabelMakerState) -> Unit,
+    onPickLocalIcon: (IconPickerTarget) -> Unit,
+    onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit,
+    onUpdateOverlay: (com.creuzerm.thermalbanner.icons.IconOverlay) -> Unit,
+    onRemoveOverlay: (String) -> Unit,
+    onOpenAddOns: () -> Unit,
     onPrint: () -> Unit,
     onGoToPrinter: () -> Unit
 ) {
@@ -1523,6 +1600,26 @@ private fun LabelMakerTab(
                 onCheckedChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(includeBorder = v)) } }
             )
         }
+
+        SmartLabelBadgeSection(
+            badge = cfg.badgeIcon,
+            installedPlugins = state.installedIconPlugins,
+            onUpdateBadge = { nextBadge -> onUpdateLabelMaker { it.copy(config = it.config.copy(badgeIcon = nextBadge)) } },
+            onPickLocalIcon = onPickLocalIcon,
+            onPickPluginIcon = onPickPluginIcon,
+            onOpenAddOns = onOpenAddOns
+        )
+
+        StickerOverlaysSection(
+            overlays = cfg.overlays,
+            target = IconPickerTarget.LABEL_OVERLAY,
+            installedPlugins = state.installedIconPlugins,
+            onPickLocalIcon = onPickLocalIcon,
+            onPickPluginIcon = onPickPluginIcon,
+            onUpdateOverlay = onUpdateOverlay,
+            onRemoveOverlay = onRemoveOverlay,
+            onOpenAddOns = onOpenAddOns
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2147,7 +2244,8 @@ private fun DriverSettingsTab(
     onUpdateSettings: ((DriverSettings) -> DriverSettings) -> Unit,
     onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
     onAddCustomPreset: (String, Float, Float, M832Protocol.MediaCategory, M832Protocol.MediaType) -> Unit,
-    onDeleteCustomPreset: (String) -> Unit
+    onDeleteCustomPreset: (String) -> Unit,
+    onOpenAddOns: () -> Unit
 ) {
     val context = LocalContext.current
     val settings = state.settings
@@ -2178,6 +2276,22 @@ private fun DriverSettingsTab(
                     Icon(Icons.Rounded.Settings, null)
                     Spacer(Modifier.width(8.dp))
                     Text("Open Android Print Settings")
+                }
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Icon Add-Ons & Plugins", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "${state.installedIconPlugins.size} plugin(s) detected. Manage icon packs or get the Thermal Banner Icons companion via Obtainium.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(onClick = onOpenAddOns) {
+                    Text("Manage Icon Add-Ons")
                 }
             }
         }

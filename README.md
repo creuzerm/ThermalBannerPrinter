@@ -68,6 +68,7 @@ See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.m
 - **Fan-Fold Sheets (`8.5" × 11"` & `A4`):** Black-Mark (`0x26`) or Plain Pad (`0x0B`), sheet length trim (`±10 mm`), PDF page-range filtering, and reverse stacking order.
 - **4×6 & Custom Labels:** Built-in `4" × 6"`, `4" × 4"`, `3" × 2"`, `2" × 1"`, pocket strips, and saved **Custom Media Presets** (`W × H` mm), plus **Carrier PDF Crop Presets** (`Auto Smart`, `Full`, `Top ½`, `Bottom ½`, `Left ½`, `Right ½`, `Manual Box`), auto 90° rotation, **Crisp Barcode Mode**, and horizontal alignment/offset calibration.
 - **Quick Label Maker:** On-device ZXing rendering for **QR Code**, **Wi-Fi QR**, **Code-128 Barcode**, **Storage Bin**, and **Address** labels scaled to each printer's DPI.
+- **Banner & Label Icons + Plugin Add-Ons:** Smart flanking bookend slots (with horizontal mirror) on Text Banners, badge slots on Quick Labels, and shared Sticker Overlays across Text, Label, and Image/PDF Banners. Supports local SVG/PNG file picking (`ACTION_OPEN_DOCUMENT`) plus an open `<queries>` / `ContentProvider` / `ACTION_PICK_ICON` plugin contract with one-click Obtainium installation for the optional [ThermalBannerIcons](https://github.com/creuzerm/ThermalBannerIcons) companion (`35,681` icons + optional local AI printability check), while keeping the core driver 100% offline (`zero INTERNET`).
 - **Smart Bluetooth Drain, Flow Control & Persistent Sessions:** Honors `0xAE` BLE pause/resume flow control, sends protocol completion probes (`GS r 1`, `0xA3`, `1F 11 11`) to finish early once a printer confirms buffer drain, auto-scales drain time by physical print length (up to `600 s`) with a live countdown and **Finish Now** override, and supports optional **Keep Bluetooth Connected** idle-timeout sessions (`1–15 min`).
 - **Live 1-Bit Thermal Preview & Diagnostics:** **Floyd-Steinberg**, **Atkinson**, and **Hard B&W Threshold** dithering with **Brightness**, **Contrast**, **Threshold**, **Invert**, and **Horizontal Mirror**, pre-print hardware status polling, 1.2" calibration strips, thermal cooldown pacing, Foreground Service + Wake Lock, and recent job re-printing.
 
@@ -79,13 +80,14 @@ See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.m
 | :--- | :--- |
 | `app/src/main/java/com/creuzerm/thermalbanner/protocol/` | `ThermalProtocolDriver`, `ProtocolFamily`, `DriverRegistry`, `PhomemoM832Driver`, `EscPosRasterDriver`, `CatBleProtocolDriver`, and `StreamingMonochromeEncoder` (`MSB_FIRST` / `LSB_FIRST`) |
 | `app/src/main/java/com/creuzerm/thermalbanner/render/` | Streaming `BandSource` / `PagedSource` renderers (`BannerRenderer.kt`, `PagedMediaRenderer.kt`, `LabelMakerRenderer.kt`, `ThermalPreviewUtil.kt`) parameterized by `dpi` and `headWidthDots` |
+| `app/src/main/java/com/creuzerm/thermalbanner/icons/` | `IconPluginContract`, `IconPluginRepository` (`<queries>` + `ContentProvider` + Obtainium launcher), `SvgSanitizer`, `IconLayoutMath`, and `IconSpriteCache` (`AndroidSVG` + PNG thermal styles) |
 | `app/src/main/java/com/creuzerm/thermalbanner/bluetooth/` | `ThermalBluetoothTransport` (Classic SPP + BLE GATT streaming, flow control, completion probes, persistent idle sessions, status polling), `BluetoothDrainPolicy`, and `TransportLockManager` |
 | `app/src/main/java/com/creuzerm/thermalbanner/usb/` | `ThermalUsbTransport` (USB Printer Class / known VID bulk OUT/IN transfers and VID/PID device resolution) |
 | `app/src/main/java/com/creuzerm/thermalbanner/printservice/` | `ThermalPrintService` (Android system `PrintService` publishing simultaneous printers and routing queued PDF jobs) |
 | `app/src/main/java/com/creuzerm/thermalbanner/service/` | `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
 | `app/src/main/java/com/creuzerm/thermalbanner/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`) and `PrintHistoryStore` |
-| `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel` and Jetpack Compose UI (`ThermalBannerApp.kt`) |
-| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`) |
+| `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel`, `IconStudioUi.kt`, and Jetpack Compose UI (`ThermalBannerApp.kt`) |
+| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`) |
 
 ---
 
@@ -117,7 +119,7 @@ sdk.dir=/path/to/Android/Sdk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-**Windows (PowerShell):**
+- **Windows (PowerShell):** *(Note: `debug` builds use `applicationIdSuffix = ".debug"` so they install side-by-side next to Obtainium release installs without affecting saved printers.)*
 ```powershell
 .\gradlew.bat testDebugUnitTest
 .\gradlew.bat assembleDebug
