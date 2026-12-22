@@ -102,6 +102,15 @@ object IconPluginContract {
     const val EXTRA_TARGET_SURFACE = "com.creuzerm.thermalbanner.extra.TARGET_SURFACE"
     const val EXTRA_TARGET_DPI = "com.creuzerm.thermalbanner.extra.TARGET_DPI"
     const val EXTRA_PREFERRED_FORMAT = "com.creuzerm.thermalbanner.extra.PREFERRED_FORMAT"
+    const val EXTRA_CONTEXT_TEXT = "com.creuzerm.thermalbanner.extra.CONTEXT_TEXT"
+
+    private const val MAX_CONTEXT_TEXT_CHARS = 500
+    private val GENERIC_MEDIA_FILENAME_REGEX = Regex(
+        "^(img|pxl|dsc|screenshot|scan|vid|mov|whatsapp|signal|image|photo|doc)[\\s_\\-0-9]*$",
+        RegexOption.IGNORE_CASE
+    )
+    private val PURE_DIGITS_OR_SEPARATOR_REGEX = Regex("^[0-9\\s_\\-]+$")
+    private val UUID_REGEX = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
 
     const val EXTRA_ICON_ID = "com.creuzerm.thermalbanner.extra.ICON_ID"
     const val EXTRA_DISPLAY_NAME = "com.creuzerm.thermalbanner.extra.DISPLAY_NAME"
@@ -143,5 +152,50 @@ object IconPluginContract {
             "SOLID" -> if (recommendedInvert) IconThermalStyle.INVERT else IconThermalStyle.SOLID
             else -> if (recommendedInvert) IconThermalStyle.INVERT else IconThermalStyle.SOLID
         }
+    }
+
+    fun extractBannerContextText(rawText: String?): String? =
+        rawText?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_CONTEXT_TEXT_CHARS)
+
+    fun extractLabelContextText(templateName: String, title: String?, subtitle: String?): String? {
+        return when (templateName.trim().uppercase()) {
+            "WIFI_QR" -> {
+                val safeTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+                listOfNotNull("Wi-Fi", safeTitle)
+                    .distinctBy { it.lowercase() }
+                    .joinToString(" - ")
+                    .take(MAX_CONTEXT_TEXT_CHARS)
+            }
+            "ADDRESS" -> "mail shipping address"
+            else -> {
+                val parts = listOfNotNull(
+                    title?.trim()?.takeIf { it.isNotEmpty() },
+                    subtitle?.trim()?.takeIf { it.isNotEmpty() }
+                )
+                if (parts.isEmpty()) null else parts.joinToString(" - ").take(MAX_CONTEXT_TEXT_CHARS)
+            }
+        }
+    }
+
+    fun extractMediaContextText(displayName: String?): String? {
+        val raw = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val noExt = raw.substringBeforeLast('.', raw)
+        val cleaned = noExt
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (cleaned.isEmpty()) return null
+        val lower = cleaned.lowercase()
+        if (lower in setOf("selected file", "image", "photo", "document", "untitled", "file")) {
+            return null
+        }
+        if (PURE_DIGITS_OR_SEPARATOR_REGEX.matches(cleaned) ||
+            UUID_REGEX.matches(noExt.trim()) ||
+            GENERIC_MEDIA_FILENAME_REGEX.matches(cleaned)
+        ) {
+            return null
+        }
+        return cleaned.take(MAX_CONTEXT_TEXT_CHARS)
     }
 }

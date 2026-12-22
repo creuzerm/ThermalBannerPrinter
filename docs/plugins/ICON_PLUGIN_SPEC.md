@@ -119,6 +119,10 @@ Core launches the plugin picker via `ActivityResultContracts.StartActivityForRes
   - `com.creuzerm.thermalbanner.extra.TARGET_SURFACE`: `"TEXT_BANNER"` | `"LABEL_MAKER"` | `"IMAGE_BANNER"`
   - `com.creuzerm.thermalbanner.extra.TARGET_DPI`: `Int` (e.g., `203` or `300`)
   - `com.creuzerm.thermalbanner.extra.PREFERRED_FORMAT`: `"image/svg+xml"` (default)
+  - `com.creuzerm.thermalbanner.extra.CONTEXT_TEXT`: `String?` (optional banner/label/media context text used by plugins to seed regular keyword search for simple phrases or auto-trigger AI theme search for complex text when an AI backend is ready; excludes Wi-Fi passwords, street addresses, and generic camera filenames)
+- **Context Extraction & Routing Rules:**
+  - **Core extraction (`IconPluginContract.extract*ContextText`):** `TEXT_BANNER` passes trimmed banner text (`≤ 500` chars); `LABEL_MAKER` passes `title - subtitle` for QR/Code-128/Storage Bin, `"Wi-Fi"` + title (never passwords) for `WIFI_QR`, and `"mail shipping address"` (never personal addresses) for `ADDRESS`; `IMAGE_BANNER` extracts semantic filenames (`Summer_BBQ_Flyer.pdf` → `"Summer BBQ Flyer"`) while returning `null` for `IMG_*`, `PXL_*`, `DSC_*`, `Screenshot_*`, UUIDs, or `"Selected File"`.
+  - **Plugin search routing (`IconSearchQueryHelper.planContextSeed`):** Short single-line phrases (`≤ 4` words, `≤ 40` chars, no bullets or sentence punctuation) auto-seed offline **Regular Search** immediately; complex multi-line, bulleted, or sentence text auto-triggers **AI Theme Search** only when an AI backend is configured and ready (no-op when AI is Off/unready).
 - **Result Intent (`Activity.RESULT_OK`, Plugin → Core):**
   - `intent.data`: `content://<authority>/icon/<id>?format=svg` (or `image/png`) with `FLAG_GRANT_READ_URI_PERMISSION`.
   - `com.creuzerm.thermalbanner.extra.ICON_ID`: `String`
@@ -284,7 +288,7 @@ interface IconAiBackend {
     val supportsVision: Boolean
     suspend fun isReady(): Boolean
     suspend fun reviewIcon(request: IconReviewRequest): IconAiReviewResult
-    suspend fun expandThemeSearch(themeQuery: String): ThemeSearchExpansion
+    suspend fun expandThemeSearch(themeQuery: String): List<String>
 }
 ```
 
@@ -310,7 +314,7 @@ When an AI backend is active and a user loads an uncached/unknown icon or custom
 1. **Thermal Printability Check:** Companion renders the sanitized icon onto a `384×384` white-background PNG (omitting redundant raw SVG path coordinate dumps from the multimodal prompt so image + text stays safely inside `maxNumTokens = 2048`) and asks the model to detect inverted backgrounds, excessively thin hairlines, dense solid-ink blotches, or edge clipping.
 2. **Visual Sanity & Security Review:** Verifies that the rendered visual glyph coherently matches the icon's `displayName`/`tags` and shows no garbled paths, blank render, or unexpected content before caching/handoff.
 3. **Auto-Tagging & Semantic Description:** Returns concise descriptive keywords and alt-text, which are persisted to `cached_icons.ai_tags` and merged into `icons_fts` for richer offline search on subsequent uses.
-4. **AI-Assisted Theme Search:** On-demand in the Companion search bar, converts natural-language prompts (e.g., `"space birthday party"` or `"garage winter storage"`) into ranked FTS4 search terms (`["rocket", "planet", "astronaut", "cake", "balloon", "star"]`).
+4. **AI-Assisted Theme Search & Ranked Offline Matching:** On-demand in the Companion search bar (or auto-triggered from `EXTRA_CONTEXT_TEXT` for complex banner/label text when an AI backend is ready), translates natural-language prompts—including humor, idioms, checklists, and warnings—into 6–10 concrete, drawable single-word icon nouns while filtering out stop words, negations, and weekdays. Both regular and AI queries enforce non-`library_id` SQL column guards (preventing `library_id` prefix false positives), relevance ranking (`scoreIconMatch` / `rankIcons` with brand-logo deprioritization), per-keyword offline synonym fallback, round-robin diversity interleaving (`interleaveIconGroups`), and clickable AI keyword filter chips.
 
 **Structured JSON Output Schema (Validated with Safe Fallback):**
 ```json

@@ -242,4 +242,52 @@ class IconPluginAndLayoutTddTest {
         assertTrue(IconLayoutMath.rectIntersectsBand(box.boundingTop, box.boundingBottom, bandStartY = 256, bandHeight = 256))
         assertFalse(IconLayoutMath.rectIntersectsBand(box.boundingTop, box.boundingBottom, bandStartY = 0, bandHeight = 256))
     }
+
+    @Test
+    fun contextTextExtractors_preserveBannerTextAndProtectSensitiveFields() {
+        val bullets = """
+            • Don't add to the population (no unplanned pregnancies)
+            • Don't subtract from the population (no deaths or losing body parts)
+            • Stay out of the hospital, the newspaper, and jail
+            • If you do end up in jail, establish dominance quickly (and remember the judge isn't in until Monday)
+        """.trimIndent()
+        val extracted = IconPluginContract.extractBannerContextText("  $bullets  ")
+        assertEquals(bullets, extracted)
+        assertNull(IconPluginContract.extractBannerContextText("   \n  "))
+
+        val longText = "a".repeat(650)
+        assertEquals(500, IconPluginContract.extractBannerContextText(longText)?.length)
+
+        assertEquals(
+            "GARAGE BIN #04 - Holiday Lights & Extension Cords",
+            IconPluginContract.extractLabelContextText(
+                "STORAGE_BIN",
+                "GARAGE BIN #04",
+                "Holiday Lights & Extension Cords"
+            )
+        )
+        val wifiContext = IconPluginContract.extractLabelContextText(
+            "WIFI_QR",
+            "Guest Network",
+            "SuperSecretPassword123!"
+        )
+        assertNotNull(wifiContext)
+        assertFalse(wifiContext!!.contains("SuperSecretPassword123!"))
+        assertTrue(wifiContext.contains("Wi-Fi"))
+        assertTrue(wifiContext.contains("Guest Network"))
+
+        val addrContext = IconPluginContract.extractLabelContextText(
+            "ADDRESS",
+            "Jane Doe\n742 Evergreen Terrace",
+            "John Smith\n100 Main St"
+        )
+        assertEquals("mail shipping address", addrContext)
+        assertFalse(addrContext!!.contains("Evergreen"))
+
+        assertEquals("Summer BBQ Flyer", IconPluginContract.extractMediaContextText("Summer_BBQ_Flyer.pdf"))
+        assertNull(IconPluginContract.extractMediaContextText("IMG_20261221_123456.jpg"))
+        assertNull(IconPluginContract.extractMediaContextText("PXL_20261221_123456789.jpg"))
+        assertNull(IconPluginContract.extractMediaContextText("Screenshot_20261221.png"))
+        assertNull(IconPluginContract.extractMediaContextText("Selected File"))
+    }
 }

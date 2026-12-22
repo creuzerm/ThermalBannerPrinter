@@ -30,6 +30,7 @@
 ## Icon Plugin Contract & Hybrid Renderer
 - Keep `com.creuzerm.thermalbanner` strictly zero-`INTERNET` (enforced by CI `aapt2` gate); discover plugins via `<queries>` (`ACTION_ICON_PACK`, `ACTION_PICK_ICON`, `obtainium://`) and run `SvgSanitizer` (JAXP allowlist + Game-icons black-bg strip) on all SVG inputs.
 - Keep pure-Kotlin icon layout math, Obtainium deep-link encoding, and sanitization covered in `IconPluginAndLayoutTddTest`, and render bookends/badges/overlays inside the `256`-row band budget via bounded `IconSpriteCache`.
+- Keep privacy-safe `EXTRA_CONTEXT_TEXT` context extraction (`IconPluginContract.extractBannerContextText`, `extractLabelContextText`, `extractMediaContextText`—never passing Wi-Fi passwords, personal street addresses, or generic camera filenames) covered in `IconContextSeedingTddTest`.
 
 ## Verification & Obtainium Release Pipeline
 - Verify changes with `.\gradlew.bat clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped).

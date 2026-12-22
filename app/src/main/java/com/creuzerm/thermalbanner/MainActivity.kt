@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
 import com.creuzerm.thermalbanner.icons.IconPickerTarget
+import com.creuzerm.thermalbanner.icons.IconPluginContract
 import com.creuzerm.thermalbanner.icons.IconPluginInfo
 import com.creuzerm.thermalbanner.icons.IconPluginRepository
 import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onPickPluginIcon = { plugin, target ->
                     pendingIconTarget = target
+                    val uiState = viewModel.uiState.value
                     val surface = when (target) {
                         IconPickerTarget.TEXT_BANNER_LEFT,
                         IconPickerTarget.TEXT_BANNER_RIGHT,
@@ -111,9 +113,26 @@ class MainActivity : ComponentActivity() {
                         IconPickerTarget.LABEL_OVERLAY -> "LABEL_MAKER"
                         IconPickerTarget.MEDIA_OVERLAY -> "IMAGE_BANNER"
                     }
-                    val dpi = viewModel.uiState.value.settings.effectiveDpi
+                    val contextText = when (target) {
+                        IconPickerTarget.TEXT_BANNER_LEFT,
+                        IconPickerTarget.TEXT_BANNER_RIGHT,
+                        IconPickerTarget.TEXT_BANNER_OVERLAY ->
+                            IconPluginContract.extractBannerContextText(uiState.textState.config.text)
+                        IconPickerTarget.LABEL_BADGE,
+                        IconPickerTarget.LABEL_OVERLAY -> {
+                            val lmCfg = uiState.labelMakerState.config
+                            IconPluginContract.extractLabelContextText(
+                                lmCfg.template.name,
+                                lmCfg.title,
+                                lmCfg.subtitle
+                            )
+                        }
+                        IconPickerTarget.MEDIA_OVERLAY ->
+                            IconPluginContract.extractMediaContextText(uiState.mediaState.displayName)
+                    }
+                    val dpi = uiState.settings.effectiveDpi
                     pickPluginIconLauncher.launch(
-                        IconPluginRepository.buildPickerIntent(plugin, surface, dpi)
+                        IconPluginRepository.buildPickerIntent(plugin, surface, dpi, contextText)
                     )
                 }
             )

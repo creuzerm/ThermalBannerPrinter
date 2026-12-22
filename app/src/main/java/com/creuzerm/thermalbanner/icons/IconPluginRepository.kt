@@ -258,7 +258,8 @@ class IconPluginRepository(private val context: Context) {
         fun buildPickerIntent(
             plugin: IconPluginInfo,
             targetSurface: String,
-            targetDpi: Int
+            targetDpi: Int,
+            contextText: String? = null
         ): Intent {
             val intent = Intent(IconPluginContract.ACTION_PICK_ICON).apply {
                 setPackage(plugin.packageName)
@@ -268,6 +269,10 @@ class IconPluginRepository(private val context: Context) {
                 putExtra(IconPluginContract.EXTRA_TARGET_SURFACE, targetSurface)
                 putExtra(IconPluginContract.EXTRA_TARGET_DPI, targetDpi)
                 putExtra(IconPluginContract.EXTRA_PREFERRED_FORMAT, "image/svg+xml")
+                val cleanedContext = contextText?.trim()?.takeIf { it.isNotEmpty() }?.take(500)
+                if (cleanedContext != null) {
+                    putExtra(IconPluginContract.EXTRA_CONTEXT_TEXT, cleanedContext)
+                }
             }
             return intent
         }
