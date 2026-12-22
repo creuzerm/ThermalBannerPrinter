@@ -9,6 +9,7 @@
 ## System `PrintService` Handoff & Main-Thread Rule
 - `ThermalPrintService.onPrintJobQueued` must extract `printJob.document.data` (`ParcelFileDescriptor`) and `printJob.info` on `Dispatchers.Main.immediate`; calling them on `Dispatchers.IO` throws `IllegalStateException: must be called from the main thread`.
 - Buffer the PDF to app cache on `Dispatchers.IO`, stage via `ThermalPrintJobBridge` (`StateFlow`), call `printJob.block(...)`, and pair `singleTop` `MainActivity` launch (`onCreate` + `onNewIntent`) with a `NotificationManager.IMPORTANCE_HIGH` tap-to-open fallback for Android BAL resilience.
+- Keep staged Android Print PDFs and transient `ACTION_SEND`/`ACTION_VIEW` shares in `PrintMediaCache` (`cacheDir/staged_media`, bounded by `pruneCache`) and never delete `staged.pdfFile` inside `ThermalPrintJobBridge` on completion or cancellation, so repeat prints, option tweaks, retries, and Print History reprints never hit `ENOENT`.
 
 ## Preventing Google Photos Strip-Slicing
 - Google Photos prints via Android `PrintHelper` (`SCALE_MODE_FILL`), pre-cropping images to the printer's **default** `MediaSize` aspect ratio before calling `onPrintJobQueued`.
@@ -18,7 +19,7 @@
 ## Safe `content://` Image Decoding & Sizing Math
 - Route all URI image decoding through `ImageUriDecoder`: `BitmapFactory.decodeStream(stream, null, bounds)` **always returns `null`** when `inJustDecodeBounds = true`, so verify stream opening + `bounds.outWidth > 0 && bounds.outHeight > 0` instead of checking the decode return value.
 - Chain fallbacks: `openInputStream` + `BitmapFactory` → `openFileDescriptor("r")` + `BitmapFactory.decodeFileDescriptor` → API 28+ `ImageDecoder.decodeBitmap` (`decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE`). Use framework `android.media.ExifInterface` (`minSdk >= 24`).
-- Keep pure-Kotlin crop, scale (`25%–150%`), banner length (`0.25–32 ft`), and `1×–4×` poster-tiling math in `MediaSizingHelper`, covered by `MediaSizingAndBridgeTddTest`.
+- Keep pure-Kotlin crop, scale (`25%–150%`), banner length (`0.25–32 ft`), `1×–4×` poster-tiling, and multi-copy banner sequencing (`buildBannerPrintUnits`) math in `MediaSizingHelper`, covered by `MediaSizingAndBridgeTddTest`.
 - Keep pure-Kotlin Note / Scroll wrapping and upright sizing in `TextNoteLayoutHelper` (`TextNoteModeTddTest`), and persist `DriverSettings.sharedTextDefaultMode` across Android `ACTION_SEND` text shares.
 
 ## Bluetooth Drain, Flow Control & Persistent Sessions

@@ -6,6 +6,7 @@ import com.creuzerm.thermalbanner.data.PrintHistoryStore
 import com.creuzerm.thermalbanner.data.PrintJobKind
 import com.creuzerm.thermalbanner.data.PrintMediaCache
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
+import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
 import com.creuzerm.thermalbanner.printservice.ThermalPrintService
 import com.creuzerm.thermalbanner.protocol.CatBleProtocolDriver
 import com.creuzerm.thermalbanner.protocol.EscPosRasterDriver
@@ -304,5 +305,45 @@ class CiReliabilityAndPrintServiceTddTest {
         assertEquals(".gif", PrintMediaCache.resolveExtension(isPdf = false, displayName = null, mimeType = "image/gif"))
         assertEquals(".bmp", PrintMediaCache.resolveExtension(isPdf = false, displayName = "raw.bmp", mimeType = null))
         assertEquals(".img", PrintMediaCache.resolveExtension(isPdf = false, displayName = "unknown", mimeType = "application/octet-stream"))
+    }
+
+    @Test
+    fun printMediaCache_handlesMissingDirAndRetainsOversizedNewestFile() {
+        val tempRoot = Files.createTempDirectory("print_media_cache_edge_").toFile()
+        try {
+            assertEquals(0, PrintMediaCache.pruneCache(baseCacheDir = tempRoot))
+
+            val cacheDir = PrintMediaCache.mediaCacheDir(tempRoot)
+            assertTrue(cacheDir.exists())
+            assertEquals(0, PrintMediaCache.pruneCache(baseCacheDir = tempRoot))
+
+            val older = PrintMediaCache.createStagedFile(tempRoot, prefix = "old_", suffix = ".pdf")
+            older.writeBytes(ByteArray(300))
+            older.setLastModified(1_000L)
+
+            val oversizedNewest = PrintMediaCache.createStagedFile(tempRoot, prefix = "big_", suffix = ".pdf")
+            oversizedNewest.writeBytes(ByteArray(2_000))
+            oversizedNewest.setLastModified(2_000L)
+
+            val deleted = PrintMediaCache.pruneCache(
+                baseCacheDir = tempRoot,
+                maxFiles = 10,
+                maxTotalBytes = 500L
+            )
+            assertEquals(1, deleted)
+            assertTrue("Single newest file exceeding maxTotalBytes must still be kept", oversizedNewest.exists())
+            assertFalse("Older file should be pruned when newest already exceeds byte budget", older.exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun thermalPrintJobBridge_completeAndCancelAreSafeWhenIdle() {
+        ThermalPrintJobBridge.completeCurrentJob()
+        assertNull(ThermalPrintJobBridge.stagedJob.value)
+
+        ThermalPrintJobBridge.cancelCurrentJob(reason = "test")
+        assertNull(ThermalPrintJobBridge.stagedJob.value)
     }
 }
