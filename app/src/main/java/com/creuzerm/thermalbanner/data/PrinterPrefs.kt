@@ -18,6 +18,7 @@ import com.creuzerm.thermalbanner.protocol.PhomemoM832Driver
 import com.creuzerm.thermalbanner.protocol.PrinterCapabilities
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
 import com.creuzerm.thermalbanner.protocol.ThermalProtocolDriver
+import com.creuzerm.thermalbanner.render.TextPrintMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -344,6 +345,7 @@ data class DriverSettings(
     val crispBarcodeMode: Boolean = true,
     val labelPostFeedUnits: Int = 0,
     val customPresets: List<CustomMediaPreset> = emptyList(),
+    val sharedTextDefaultMode: TextPrintMode = TextPrintMode.BANNER,
     // Multi-printer roster
     val savedPrinters: List<SavedPrinterProfile> = emptyList(),
     val activePrinterId: String? = null
@@ -534,6 +536,10 @@ class PrinterPrefs(context: Context) {
             crispBarcodeMode = prefs.getBoolean("crisp_barcode_mode", true),
             labelPostFeedUnits = labelPostFeedUnits,
             customPresets = CustomMediaPreset.listFromJson(prefs.getString("custom_presets_json", null)),
+            sharedTextDefaultMode = enumValueOrDefault(
+                prefs.getString("shared_text_default_mode", null),
+                TextPrintMode.BANNER
+            ),
             savedPrinters = savedPrinters,
             activePrinterId = activePrinterId
         )
@@ -571,6 +577,7 @@ class PrinterPrefs(context: Context) {
             .putBoolean("crisp_barcode_mode", settings.crispBarcodeMode)
             .putInt("label_post_feed_units", active?.labelPostFeedUnits ?: settings.labelPostFeedUnits)
             .putString("custom_presets_json", CustomMediaPreset.listToJson(settings.customPresets))
+            .putString("shared_text_default_mode", settings.sharedTextDefaultMode.name)
             .putString("saved_printers_json", SavedPrinterProfile.listToJson(settings.savedPrinters))
             .putString("active_printer_id", settings.activePrinterId)
             .apply()

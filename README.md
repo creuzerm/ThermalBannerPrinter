@@ -64,7 +64,7 @@ See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.m
 - **Simultaneous Multi-Printer Roster:** Save multiple named printers (e.g., multiple 8.5" banner printers, a 57 mm pocket printer, and an 80 mm ESC/POS receipt printer) and switch active targets from the top bar on any tab.
 - **Concurrent System Android `PrintService`:** Exposes every saved and detected Bluetooth/USB printer in Android's native Print dialog (`ThermalPrintService` → *"Thermal Banner Printer Driver"*), advertising per-printer DPI and paper sizes.
 - **Per-Device Concurrency Locking:** `TransportLockManager` assigns a coroutine `Mutex` per physical endpoint so different printers can stream concurrently while jobs targeting the same device serialize safely.
-- **Continuous Banners (up to 32 ft) & Mega-Banner Tiling (`1×` / `2×` / `3×`):** Auto-rotates multi-line text with **Solid**, **Hollow Outline**, and **Double Outline** styles, borders, edge registration marks, and Android Share-Sheet support (`text/plain`, `image/*`, `application/pdf`).
+- **Continuous Banners (up to 32 ft), Note / Scroll Mode & Mega-Banner Tiling (`1×` / `2×` / `3×`):** Print large 90°-rotated horizontal banners (**Solid**, **Hollow Outline**, and **Double Outline** styles, borders, edge registration marks) or switch to **Note / Scroll Mode** to wrap long lists and text notes upright down the roll with hanging bullet indentation and a remembered Android Share-Sheet (`text/plain`, `image/*`, `application/pdf`) mode preference.
 - **Fan-Fold Sheets (`8.5" × 11"` & `A4`):** Black-Mark (`0x26`) or Plain Pad (`0x0B`), sheet length trim (`±10 mm`), PDF page-range filtering, and reverse stacking order.
 - **4×6 & Custom Labels:** Built-in `4" × 6"`, `4" × 4"`, `3" × 2"`, `2" × 1"`, pocket strips, and saved **Custom Media Presets** (`W × H` mm), plus **Carrier PDF Crop Presets** (`Auto Smart`, `Full`, `Top ½`, `Bottom ½`, `Left ½`, `Right ½`, `Manual Box`), auto 90° rotation, **Crisp Barcode Mode**, and horizontal alignment/offset calibration.
 - **Quick Label Maker:** On-device ZXing rendering for **QR Code**, **Wi-Fi QR**, **Code-128 Barcode**, **Storage Bin**, and **Address** labels scaled to each printer's DPI.
@@ -87,7 +87,7 @@ See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.m
 | `app/src/main/java/com/creuzerm/thermalbanner/service/` | `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
 | `app/src/main/java/com/creuzerm/thermalbanner/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`) and `PrintHistoryStore` |
 | `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel`, `IconStudioUi.kt`, and Jetpack Compose UI (`ThermalBannerApp.kt`) |
-| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`, `IconContextSeedingTddTest.kt`) |
+| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`, `IconContextSeedingTddTest.kt`, `TextNoteModeTddTest.kt`) |
 
 ---
 

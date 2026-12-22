@@ -200,6 +200,7 @@ private fun IconAcquireButtonsRow(
 fun SmartBannerIconsSection(
     config: TextBannerConfig,
     installedPlugins: List<IconPluginInfo>,
+    isNoteMode: Boolean = false,
     onUpdateText: ((TextBannerConfig) -> TextBannerConfig) -> Unit,
     onPickLocalIcon: (IconPickerTarget) -> Unit,
     onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit,
@@ -218,7 +219,11 @@ fun SmartBannerIconsSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Banner Bookend Icons", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    if (isNoteMode) "Header / Footer Icons" else "Banner Bookend Icons",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
                 TextButton(onClick = onOpenAddOns) {
                     Icon(Icons.Rounded.Extension, null)
                     Spacer(Modifier.width(4.dp))
@@ -227,7 +232,7 @@ fun SmartBannerIconsSection(
             }
 
             BannerSlotEditor(
-                label = "Left Bookend Icon",
+                label = if (isNoteMode) "Top Header Icon" else "Left Bookend Icon",
                 slot = config.leftIcon,
                 installedPlugins = installedPlugins,
                 target = IconPickerTarget.TEXT_BANNER_LEFT,
@@ -242,7 +247,10 @@ fun SmartBannerIconsSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Mirror Left Icon to Right End", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (isNoteMode) "Mirror Top Icon to Bottom" else "Mirror Left Icon to Right End",
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Switch(
                     checked = config.mirrorLeftToRight,
                     onCheckedChange = { checked -> onUpdateText { it.copy(mirrorLeftToRight = checked) } }
@@ -251,7 +259,7 @@ fun SmartBannerIconsSection(
 
             if (!config.mirrorLeftToRight) {
                 BannerSlotEditor(
-                    label = "Right Bookend Icon",
+                    label = if (isNoteMode) "Bottom Footer Icon" else "Right Bookend Icon",
                     slot = config.rightIcon,
                     installedPlugins = installedPlugins,
                     target = IconPickerTarget.TEXT_BANNER_RIGHT,

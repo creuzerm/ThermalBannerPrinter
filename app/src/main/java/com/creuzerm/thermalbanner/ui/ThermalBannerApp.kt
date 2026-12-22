@@ -115,6 +115,9 @@ import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.FitMode
 import com.creuzerm.thermalbanner.render.LabelTemplate
 import com.creuzerm.thermalbanner.render.ManualCropRect
+import com.creuzerm.thermalbanner.render.TextNoteAlignment
+import com.creuzerm.thermalbanner.render.TextNoteLayoutHelper
+import com.creuzerm.thermalbanner.render.TextPrintMode
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
 import java.util.Locale
@@ -335,6 +338,8 @@ fun ThermalBannerApp(
                 when (selectedTab) {
                     0 -> TextBannerTab(
                         state = state,
+                        onSetPrintMode = viewModel::setTextPrintMode,
+                        onSetSharedTextDefaultMode = viewModel::setSharedTextDefaultMode,
                         onUpdateText = viewModel::updateTextConfig,
                         onUpdateTextState = viewModel::updateTextState,
                         onPickLocalIcon = onPickLocalIcon,
@@ -484,6 +489,8 @@ private fun PrintProgressBar(
 @Composable
 private fun TextBannerTab(
     state: MainUiState,
+    onSetPrintMode: (TextPrintMode) -> Unit,
+    onSetSharedTextDefaultMode: (TextPrintMode) -> Unit,
     onUpdateText: ((com.creuzerm.thermalbanner.render.TextBannerConfig) -> com.creuzerm.thermalbanner.render.TextBannerConfig) -> Unit,
     onUpdateTextState: ((TextPreviewState) -> TextPreviewState) -> Unit,
     onPickLocalIcon: (IconPickerTarget) -> Unit,
@@ -496,6 +503,7 @@ private fun TextBannerTab(
 ) {
     val textState = state.textState
     val cfg = textState.config
+    val isNoteMode = cfg.printMode == TextPrintMode.NOTE
     val active = state.settings.activePrinter
     val hasTransport = active?.hasEndpoint == true || state.settings.printerMac != null || state.settings.selectedUsbDeviceId != null
     val rollWInches = state.settings.effectiveRollWidthInches
@@ -507,13 +515,53 @@ private fun TextBannerTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            TextPrintMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = cfg.printMode == mode,
+                    onClick = { onSetPrintMode(mode) },
+                    label = { Text(mode.displayName) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "When sharing text:",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FilterChip(
+                selected = state.settings.sharedTextDefaultMode == TextPrintMode.BANNER,
+                onClick = { onSetSharedTextDefaultMode(TextPrintMode.BANNER) },
+                label = { Text("Banner") }
+            )
+            FilterChip(
+                selected = state.settings.sharedTextDefaultMode == TextPrintMode.NOTE,
+                onClick = { onSetSharedTextDefaultMode(TextPrintMode.NOTE) },
+                label = { Text("Note") }
+            )
+        }
+
         OutlinedTextField(
             value = cfg.text,
             onValueChange = { value -> onUpdateText { it.copy(text = value) } },
-            label = { Text("Banner Message (supports multiple lines)") },
+            label = {
+                Text(
+                    if (isNoteMode) "Note / List Text (wraps upright down the roll)"
+                    else "Banner Message (supports multiple lines)"
+                )
+            },
             modifier = Modifier.fillMaxWidth(),
-            minLines = 2,
-            maxLines = 4
+            minLines = if (isNoteMode) 3 else 2,
+            maxLines = if (isNoteMode) 8 else 4
         )
 
         Card(
@@ -527,44 +575,80 @@ private fun TextBannerTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        if (textState.showThermalPreview) "1-Bit Thermal Preview" else "Live Banner Preview",
+                        when {
+                            textState.showThermalPreview -> "1-Bit Thermal Preview"
+                            isNoteMode -> "Live Note Preview"
+                            else -> "Live Banner Preview"
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
+                    val lenLabel = if (isNoteMode) {
+                        TextNoteLayoutHelper.formatScrollLengthLabel(textState.lengthFeet)
+                    } else {
+                        String.format(Locale.US, "%.1f ft", textState.lengthFeet)
+                    }
                     Text(
                         String.format(
                             Locale.US,
-                            "%.1f\" × %.1f ft (%s)",
+                            "%.1f\" × %s (%s)",
                             textState.widthInches,
-                            textState.lengthFeet,
+                            lenLabel,
                             MainViewModel.formatBytes(textState.estimatedBytes)
                         ),
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 180.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFDDE3EA))
-                        .horizontalScroll(rememberScrollState())
-                        .padding(8.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    val bmp = textState.previewBitmap
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Banner Preview",
-                            contentScale = ContentScale.FillHeight,
-                            modifier = Modifier
-                                .height(140.dp)
-                                .border(1.dp, Color.Gray)
-                        )
-                    } else {
-                        CircularProgressIndicator()
+                if (isNoteMode) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 320.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFDDE3EA))
+                            .verticalScroll(rememberScrollState())
+                            .padding(8.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        val bmp = textState.previewBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Note Preview",
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, Color.Gray)
+                            )
+                        } else {
+                            CircularProgressIndicator()
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 180.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFDDE3EA))
+                            .horizontalScroll(rememberScrollState())
+                            .padding(8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        val bmp = textState.previewBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Banner Preview",
+                                contentScale = ContentScale.FillHeight,
+                                modifier = Modifier
+                                    .height(140.dp)
+                                    .border(1.dp, Color.Gray)
+                            )
+                        } else {
+                            CircularProgressIndicator()
+                        }
                     }
                 }
             }
@@ -596,104 +680,174 @@ private fun TextBannerTab(
             )
         }
 
-        Text("Mega-Banner Height (Tape Strips Edge-to-Edge)", style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
-                2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
-                3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
-            ).forEach { (tiles, label) ->
-                FilterChip(
-                    selected = cfg.verticalTiles == tiles,
-                    onClick = { onUpdateText { it.copy(verticalTiles = tiles, tileIndex = 0) } },
-                    label = { Text(label) }
-                )
-            }
-        }
-
-        if (cfg.verticalTiles > 1) {
+        if (isNoteMode) {
+            Text(
+                "Text Size (${cfg.noteFontSizePt.roundToInt()} pt)",
+                style = MaterialTheme.typography.labelLarge
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = textState.printAllTiles,
-                    onClick = { onUpdateTextState { it.copy(printAllTiles = true) } },
-                    label = { Text("Print All ${cfg.verticalTiles} Strips") }
-                )
-                for (t in 0 until cfg.verticalTiles) {
+                listOf(12f, 18f, 26f, 36f).forEach { pt ->
                     FilterChip(
-                        selected = !textState.printAllTiles && cfg.tileIndex == t,
-                        onClick = {
-                            onUpdateTextState { it.copy(printAllTiles = false) }
-                            onUpdateText { it.copy(tileIndex = t) }
-                        },
-                        label = { Text("Strip ${t + 1}") }
+                        selected = abs(cfg.noteFontSizePt - pt) < 0.5f,
+                        onClick = { onUpdateText { it.copy(noteFontSizePt = pt) } },
+                        label = { Text("${pt.roundToInt()} pt") }
                     )
                 }
             }
-        }
-
-        Text("Letter Fill (Outline saves thermal heat on long banners)", style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BannerTextStyle.entries.forEach { style ->
-                FilterChip(
-                    selected = cfg.textStyle == style,
-                    onClick = { onUpdateText { it.copy(textStyle = style) } },
-                    label = { Text(style.displayName) }
-                )
-            }
-        }
-
-        Text("Font", style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BannerFont.entries.forEach { font ->
-                FilterChip(
-                    selected = cfg.font == font,
-                    onClick = { onUpdateText { it.copy(font = font) } },
-                    label = { Text(font.displayName) }
-                )
-            }
-        }
-
-        Text("Border", style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BannerBorderStyle.entries.forEach { border ->
-                FilterChip(
-                    selected = cfg.borderStyle == border,
-                    onClick = { onUpdateText { it.copy(borderStyle = border) } },
-                    label = { Text(border.displayName) }
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Auto Banner Length", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    if (cfg.autoLength) "Fits natural aspect ratio"
-                    else String.format(Locale.US, "Fixed length: %.1f ft (max 32 ft)", cfg.fixedLengthFeet),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Switch(
-                checked = cfg.autoLength,
-                onCheckedChange = { checked -> onUpdateText { it.copy(autoLength = checked) } }
-            )
-        }
-
-        if (!cfg.autoLength) {
             Slider(
-                value = cfg.fixedLengthFeet,
-                onValueChange = { ft -> onUpdateText { it.copy(fixedLengthFeet = (ft * 2f).roundToInt() / 2f) } },
-                valueRange = 1f..32f
+                value = cfg.noteFontSizePt,
+                onValueChange = { v -> onUpdateText { it.copy(noteFontSizePt = v.roundToInt().toFloat()) } },
+                valueRange = 8f..48f
             )
+
+            Text("Alignment", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextNoteAlignment.entries.forEach { align ->
+                    FilterChip(
+                        selected = cfg.noteAlignment == align,
+                        onClick = { onUpdateText { it.copy(noteAlignment = align) } },
+                        label = { Text(align.displayName) }
+                    )
+                }
+            }
+
+            Text("Line Spacing", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    1.15f to "Compact",
+                    1.32f to "Normal",
+                    1.55f to "Relaxed"
+                ).forEach { (spacing, label) ->
+                    FilterChip(
+                        selected = abs(cfg.noteLineSpacing - spacing) < 0.06f,
+                        onClick = { onUpdateText { it.copy(noteLineSpacing = spacing) } },
+                        label = { Text(label) }
+                    )
+                }
+            }
+
+            Text("Font", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BannerFont.entries.forEach { font ->
+                    FilterChip(
+                        selected = cfg.font == font,
+                        onClick = { onUpdateText { it.copy(font = font) } },
+                        label = { Text(font.displayName) }
+                    )
+                }
+            }
+
+            Text("Border", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BannerBorderStyle.entries.forEach { border ->
+                    FilterChip(
+                        selected = cfg.noteBorderStyle == border,
+                        onClick = { onUpdateText { it.copy(noteBorderStyle = border) } },
+                        label = { Text(border.displayName) }
+                    )
+                }
+            }
+        } else {
+            Text("Mega-Banner Height (Tape Strips Edge-to-Edge)", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
+                    2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
+                    3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
+                ).forEach { (tiles, label) ->
+                    FilterChip(
+                        selected = cfg.verticalTiles == tiles,
+                        onClick = { onUpdateText { it.copy(verticalTiles = tiles, tileIndex = 0) } },
+                        label = { Text(label) }
+                    )
+                }
+            }
+
+            if (cfg.verticalTiles > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = textState.printAllTiles,
+                        onClick = { onUpdateTextState { it.copy(printAllTiles = true) } },
+                        label = { Text("Print All ${cfg.verticalTiles} Strips") }
+                    )
+                    for (t in 0 until cfg.verticalTiles) {
+                        FilterChip(
+                            selected = !textState.printAllTiles && cfg.tileIndex == t,
+                            onClick = {
+                                onUpdateTextState { it.copy(printAllTiles = false) }
+                                onUpdateText { it.copy(tileIndex = t) }
+                            },
+                            label = { Text("Strip ${t + 1}") }
+                        )
+                    }
+                }
+            }
+
+            Text("Letter Fill (Outline saves thermal heat on long banners)", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BannerTextStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = cfg.textStyle == style,
+                        onClick = { onUpdateText { it.copy(textStyle = style) } },
+                        label = { Text(style.displayName) }
+                    )
+                }
+            }
+
+            Text("Font", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BannerFont.entries.forEach { font ->
+                    FilterChip(
+                        selected = cfg.font == font,
+                        onClick = { onUpdateText { it.copy(font = font) } },
+                        label = { Text(font.displayName) }
+                    )
+                }
+            }
+
+            Text("Border", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BannerBorderStyle.entries.forEach { border ->
+                    FilterChip(
+                        selected = cfg.borderStyle == border,
+                        onClick = { onUpdateText { it.copy(borderStyle = border) } },
+                        label = { Text(border.displayName) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto Banner Length", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (cfg.autoLength) "Fits natural aspect ratio"
+                        else String.format(Locale.US, "Fixed length: %.1f ft (max 32 ft)", cfg.fixedLengthFeet),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = cfg.autoLength,
+                    onCheckedChange = { checked -> onUpdateText { it.copy(autoLength = checked) } }
+                )
+            }
+
+            if (!cfg.autoLength) {
+                Slider(
+                    value = cfg.fixedLengthFeet,
+                    onValueChange = { ft -> onUpdateText { it.copy(fixedLengthFeet = (ft * 2f).roundToInt() / 2f) } },
+                    valueRange = 1f..32f
+                )
+            }
         }
 
         SmartBannerIconsSection(
             config = cfg,
             installedPlugins = state.installedIconPlugins,
+            isNoteMode = isNoteMode,
             onUpdateText = onUpdateText,
             onPickLocalIcon = onPickLocalIcon,
             onPickPluginIcon = onPickPluginIcon,
@@ -727,8 +881,12 @@ private fun TextBannerTab(
             ) {
                 Icon(Icons.Rounded.Print, null)
                 Spacer(Modifier.width(8.dp))
-                val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) " (${cfg.verticalTiles} strips)" else ""
-                Text("Print Banner (${String.format(Locale.US, "%.1f ft", textState.lengthFeet)})$suffix")
+                if (isNoteMode) {
+                    Text("Print Note (${TextNoteLayoutHelper.formatScrollLengthLabel(textState.lengthFeet)})")
+                } else {
+                    val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) " (${cfg.verticalTiles} strips)" else ""
+                    Text("Print Banner (${String.format(Locale.US, "%.1f ft", textState.lengthFeet)})$suffix")
+                }
             }
         }
     }

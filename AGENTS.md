@@ -19,6 +19,7 @@
 - Route all URI image decoding through `ImageUriDecoder`: `BitmapFactory.decodeStream(stream, null, bounds)` **always returns `null`** when `inJustDecodeBounds = true`, so verify stream opening + `bounds.outWidth > 0 && bounds.outHeight > 0` instead of checking the decode return value.
 - Chain fallbacks: `openInputStream` + `BitmapFactory` → `openFileDescriptor("r")` + `BitmapFactory.decodeFileDescriptor` → API 28+ `ImageDecoder.decodeBitmap` (`decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE`). Use framework `android.media.ExifInterface` (`minSdk >= 24`).
 - Keep pure-Kotlin crop, scale (`25%–150%`), banner length (`0.25–32 ft`), and `1×–4×` poster-tiling math in `MediaSizingHelper`, covered by `MediaSizingAndBridgeTddTest`.
+- Keep pure-Kotlin Note / Scroll wrapping and upright sizing in `TextNoteLayoutHelper` (`TextNoteModeTddTest`), and persist `DriverSettings.sharedTextDefaultMode` across Android `ACTION_SEND` text shares.
 
 ## Bluetooth Drain, Flow Control & Persistent Sessions
 - Model new transport/protocol capabilities generically on `ThermalProtocolDriver` + `SavedPrinterProfile` with safe silent-firmware fallbacks—never hardcode single-model workarounds.

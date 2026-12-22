@@ -56,6 +56,9 @@ import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PdfBannerSource
 import com.creuzerm.thermalbanner.render.TextBannerConfig
 import com.creuzerm.thermalbanner.render.TextBannerSource
+import com.creuzerm.thermalbanner.render.TextNoteAlignment
+import com.creuzerm.thermalbanner.render.TextNoteLayoutHelper
+import com.creuzerm.thermalbanner.render.TextPrintMode
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
@@ -137,6 +140,7 @@ data class TextPreviewState(
     val adjustments: M832Protocol.ImageAdjustments = M832Protocol.ImageAdjustments(),
     val showThermalPreview: Boolean = false,
     val printAllTiles: Boolean = true,
+    val lastTextCameFromShare: Boolean = false,
     val previewBitmap: Bitmap? = null,
     val widthInches: Float = 7.84f,
     val lengthFeet: Float = 0f,
@@ -638,8 +642,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSharedBannerText(text: String) {
-        updateTextConfig { it.copy(text = text) }
-        appendLog("Loaded shared text into Banner Studio (${text.length} chars)")
+        val preferredMode = TextNoteLayoutHelper.resolveSharedTextMode(_uiState.value.settings.sharedTextDefaultMode)
+        _uiState.update { state ->
+            state.copy(
+                textState = state.textState.copy(
+                    lastTextCameFromShare = true,
+                    config = state.textState.config.copy(
+                        text = text,
+                        printMode = preferredMode
+                    )
+                )
+            )
+        }
+        scheduleTextPreview()
+        appendLog("Loaded shared text into ${preferredMode.displayName} (${text.length} chars)")
+    }
+
+    fun setTextPrintMode(mode: TextPrintMode) {
+        val cameFromShare = _uiState.value.textState.lastTextCameFromShare
+        _uiState.update { state ->
+            state.copy(
+                textState = state.textState.copy(
+                    config = state.textState.config.copy(printMode = mode)
+                )
+            )
+        }
+        if (TextNoteLayoutHelper.shouldRememberShareModeSwitch(cameFromShare)) {
+            updateSettings { it.copy(sharedTextDefaultMode = mode) }
+        }
+        scheduleTextPreview()
+    }
+
+    fun setSharedTextDefaultMode(mode: TextPrintMode) {
+        updateSettings { it.copy(sharedTextDefaultMode = mode) }
     }
 
     fun updateTextConfig(transform: (TextBannerConfig) -> TextBannerConfig) {
@@ -1136,17 +1171,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         tearFeedUnits = settings.effectiveTearFeedUnits,
                         autoCutMode = settings.effectiveAutoCutMode
                     )
-                    val totalEst = if (textSt.printAllTiles) perTileEst * textSt.config.verticalTiles else perTileEst
+                    val isNote = textSt.config.printMode == TextPrintMode.NOTE
+                    val effectiveTiles = if (isNote) 1 else textSt.config.verticalTiles
+                    val totalEst = if (!isNote && textSt.printAllTiles) perTileEst * effectiveTiles else perTileEst
                     Triple(finalBmp, source.lengthFeet, totalEst)
                 } finally {
                     source.close()
                 }
             }
             _uiState.update { cur ->
+                val effectiveTiles = if (textSt.config.printMode == TextPrintMode.NOTE) 1 else textSt.config.verticalTiles
                 cur.copy(
                     textState = cur.textState.copy(
                         previewBitmap = result.first,
-                        widthInches = settings.effectiveRollWidthInches * textSt.config.verticalTiles,
+                        widthInches = settings.effectiveRollWidthInches * effectiveTiles,
                         lengthFeet = result.second,
                         estimatedBytes = result.third
                     )
@@ -1404,12 +1442,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cfg = textSt.config
         val dpi = settings.effectiveDpi
         val widthDots = settings.effectiveRollWidthDots
+        val isNote = cfg.printMode == TextPrintMode.NOTE
+        val lengthLabel = if (isNote) {
+            TextNoteLayoutHelper.formatScrollLengthLabel(textSt.lengthFeet)
+        } else {
+            String.format(Locale.US, "%.1f ft", textSt.lengthFeet)
+        }
         recordHistory(
-            title = "Text Banner: ${cfg.text.lineSequence().firstOrNull()?.take(24) ?: "Banner"}",
-            summary = "${String.format(Locale.US, "%.1f ft", textSt.lengthFeet)} • ${settings.activePrinter?.name ?: "Printer"}",
+            title = "${if (isNote) "Text Note" else "Text Banner"}: ${cfg.text.lineSequence().firstOrNull()?.take(24) ?: "Banner"}",
+            summary = "$lengthLabel • ${settings.activePrinter?.name ?: "Printer"}",
             kind = PrintJobKind.TEXT_BANNER,
             payloadJson = JSONObject().apply {
                 put("text", cfg.text)
+                put("printMode", cfg.printMode.name)
+                put("noteFontSizePt", cfg.noteFontSizePt.toDouble())
+                put("noteAlignment", cfg.noteAlignment.name)
+                put("noteLineSpacing", cfg.noteLineSpacing.toDouble())
+                put("noteBorder", cfg.noteBorderStyle.name)
                 put("font", cfg.font.name)
                 put("style", cfg.textStyle.name)
                 put("border", cfg.borderStyle.name)
@@ -1418,13 +1467,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 put("tiles", cfg.verticalTiles)
             }.toString()
         )
-        val tileIndices = if (cfg.verticalTiles > 1 && textSt.printAllTiles) {
+        val tileIndices = if (!isNote && cfg.verticalTiles > 1 && textSt.printAllTiles) {
             (0 until cfg.verticalTiles).toList()
-        } else {
+        } else if (!isNote) {
             listOf(cfg.tileIndex.coerceIn(0, cfg.verticalTiles - 1))
+        } else {
+            listOf(0)
         }
         launchTiledBannerPrintJob(
-            jobLabel = if (cfg.verticalTiles > 1) "Mega-Banner (${tileIndices.size} strip)" else "Text Banner",
+            jobLabel = when {
+                isNote -> "Text Note"
+                cfg.verticalTiles > 1 -> "Mega-Banner (${tileIndices.size} strip)"
+                else -> "Text Banner"
+            },
             adjustments = textSt.adjustments,
             tileIndices = tileIndices
         ) { tile ->
@@ -1565,6 +1620,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 updateTextConfig {
                     TextBannerConfig(
                         text = obj.optString("text", "BANNER"),
+                        printMode = runCatching { TextPrintMode.valueOf(obj.optString("printMode")) }
+                            .getOrDefault(TextPrintMode.BANNER),
+                        noteFontSizePt = obj.optDouble("noteFontSizePt", 18.0).toFloat(),
+                        noteAlignment = runCatching { TextNoteAlignment.valueOf(obj.optString("noteAlignment")) }
+                            .getOrDefault(TextNoteAlignment.LEFT),
+                        noteLineSpacing = obj.optDouble("noteLineSpacing", 1.32).toFloat(),
+                        noteBorderStyle = runCatching { BannerBorderStyle.valueOf(obj.optString("noteBorder")) }
+                            .getOrDefault(BannerBorderStyle.NONE),
                         font = runCatching { BannerFont.valueOf(obj.optString("font")) }.getOrDefault(BannerFont.SANS_BOLD),
                         textStyle = runCatching { BannerTextStyle.valueOf(obj.optString("style")) }.getOrDefault(BannerTextStyle.OUTLINE),
                         borderStyle = runCatching { BannerBorderStyle.valueOf(obj.optString("border")) }.getOrDefault(BannerBorderStyle.DOUBLE_LINE),

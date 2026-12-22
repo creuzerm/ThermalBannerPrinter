@@ -110,7 +110,8 @@ enum class BannerFont(
     SANS_BOLD("Bold Sans", { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }),
     SERIF_BOLD("Bold Serif", { Typeface.create(Typeface.SERIF, Typeface.BOLD) }),
     MONOSPACE_BOLD("Bold Mono", { Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }),
-    CONDENSED_BOLD("Condensed", { Typeface.create("sans-serif-condensed", Typeface.BOLD) });
+    CONDENSED_BOLD("Condensed", { Typeface.create("sans-serif-condensed", Typeface.BOLD) }),
+    SANS_REGULAR("Clean Sans", { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) });
 
     val typeface: Typeface by lazy(typefaceFactory)
 }
@@ -216,8 +217,172 @@ enum class BannerBorderStyle(val displayName: String) {
     DASHED("Dashed Frame")
 }
 
+enum class TextPrintMode(val displayName: String) {
+    BANNER("Banner (Rotated)"),
+    NOTE("Note / Scroll")
+}
+
+enum class TextNoteAlignment(val displayName: String) {
+    LEFT("Left"),
+    CENTER("Center")
+}
+
+data class WrappedNoteLine(
+    val text: String,
+    val indentPx: Float = 0f
+)
+
+object TextNoteLayoutHelper {
+    private val LIST_PREFIX_REGEX = Regex("^(\\s*(?:[•●▪◦‣⁃\\-*]|\\[[ xX]?\\]|\\d{1,3}[.)])\\s+)(.*)$")
+
+    fun clampNoteFontSizePt(pt: Float): Float = pt.coerceIn(8f, 48f)
+
+    fun noteFontSizePx(fontSizePt: Float, dpi: Int): Float =
+        clampNoteFontSizePt(fontSizePt) * dpi.coerceIn(72, 600) / 72f
+
+    fun computeNoteMarginPx(widthDots: Int, dpi: Int): Float {
+        val safeDpi = dpi.coerceIn(72, 600)
+        return (widthDots * 0.055f).coerceIn(safeDpi * 0.10f, safeDpi * 0.45f)
+    }
+
+    fun detectListPrefix(paragraph: String): String {
+        val match = LIST_PREFIX_REGEX.matchEntire(paragraph) ?: return ""
+        return match.groupValues[1]
+    }
+
+    fun wrapText(
+        rawText: String,
+        maxWidthPx: Float,
+        measureWidth: (String) -> Float
+    ): List<WrappedNoteLine> {
+        val safeMaxW = maxWidthPx.coerceAtLeast(32f)
+        val normalized = rawText.replace("\r\n", "\n").replace('\r', '\n')
+        if (normalized.isBlank()) {
+            return listOf(WrappedNoteLine(" ", 0f))
+        }
+
+        val out = mutableListOf<WrappedNoteLine>()
+        val paragraphs = normalized.split('\n')
+        for (paragraph in paragraphs) {
+            if (paragraph.isBlank()) {
+                out.add(WrappedNoteLine("", 0f))
+                continue
+            }
+
+            val prefix = detectListPrefix(paragraph)
+            val body = if (prefix.isNotEmpty()) paragraph.substring(prefix.length) else paragraph
+            val continuationIndent = if (prefix.isNotEmpty()) {
+                min(measureWidth(prefix), safeMaxW * 0.25f).coerceAtLeast(0f)
+            } else {
+                0f
+            }
+
+            val rawWords = body.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (rawWords.isEmpty()) {
+                out.add(WrappedNoteLine(prefix.trimEnd(), 0f))
+                continue
+            }
+
+            var isFirstLineOfParagraph = true
+            var currentLine = StringBuilder(prefix)
+            var currentIndent = 0f
+
+            fun flushCurrentLine() {
+                out.add(WrappedNoteLine(currentLine.toString(), currentIndent))
+                isFirstLineOfParagraph = false
+                currentIndent = continuationIndent
+                currentLine = StringBuilder()
+            }
+
+            for (word in rawWords) {
+                val limitW = (safeMaxW - currentIndent).coerceAtLeast(16f)
+                val needsSpace = currentLine.isNotEmpty() &&
+                    !(isFirstLineOfParagraph && currentLine.length == prefix.length)
+                val candidate = if (needsSpace) "$currentLine $word" else "$currentLine$word"
+
+                if (measureWidth(candidate) <= limitW) {
+                    if (needsSpace) currentLine.append(' ')
+                    currentLine.append(word)
+                } else {
+                    val hasExistingContent = if (isFirstLineOfParagraph) {
+                        currentLine.length > prefix.length
+                    } else {
+                        currentLine.isNotEmpty()
+                    }
+                    if (hasExistingContent) {
+                        flushCurrentLine()
+                    }
+
+                    val freshLimitW = (safeMaxW - currentIndent).coerceAtLeast(16f)
+                    val freshCandidate = if (currentLine.isNotEmpty()) "$currentLine$word" else word
+                    if (measureWidth(freshCandidate) <= freshLimitW) {
+                        currentLine.append(word)
+                    } else {
+                        // Break oversized tokens (e.g. long URLs) cleanly across lines.
+                        var idx = 0
+                        while (idx < word.length) {
+                            val activeLimit = (safeMaxW - currentIndent).coerceAtLeast(16f)
+                            var end = idx + 1
+                            while (end <= word.length && measureWidth("${currentLine}${word.substring(idx, end)}") <= activeLimit) {
+                                end++
+                            }
+                            val fitEnd = if (end - 1 > idx) end - 1 else (idx + 1)
+                            currentLine.append(word, idx, fitEnd)
+                            idx = fitEnd
+                            if (idx < word.length) {
+                                flushCurrentLine()
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (currentLine.isNotEmpty()) {
+                out.add(WrappedNoteLine(currentLine.toString(), currentIndent))
+            }
+        }
+        return if (out.isEmpty()) listOf(WrappedNoteLine(" ", 0f)) else out
+    }
+
+    fun computeNoteTotalHeightDots(
+        lineCount: Int,
+        lineAdvancePx: Float,
+        topPadPx: Float,
+        bottomPadPx: Float,
+        headerIconPx: Float,
+        footerIconPx: Float,
+        dpi: Int
+    ): Int {
+        val safeDpi = dpi.coerceIn(72, 600)
+        val safeLines = lineCount.coerceAtLeast(1)
+        val raw = (topPadPx + headerIconPx + safeLines * lineAdvancePx + footerIconPx + bottomPadPx)
+            .roundToInt()
+        val minDots = max(safeDpi / 2, 128)
+        val maxDots = 32 * 12 * safeDpi
+        return raw.coerceIn(minDots, maxDots)
+    }
+
+    fun formatScrollLengthLabel(lengthFeet: Float): String {
+        val safeFeet = lengthFeet.coerceAtLeast(0f)
+        return if (safeFeet < 1.5f) {
+            String.format(java.util.Locale.US, "%.1f in", safeFeet * 12f)
+        } else {
+            String.format(java.util.Locale.US, "%.1f ft", safeFeet)
+        }
+    }
+
+    fun resolveSharedTextMode(savedDefault: TextPrintMode): TextPrintMode = savedDefault
+
+    fun shouldRememberShareModeSwitch(cameFromShare: Boolean): Boolean = cameFromShare
+}
+
 data class TextBannerConfig(
     val text: String = "HAPPY BIRTHDAY!",
+    val printMode: TextPrintMode = TextPrintMode.BANNER,
+    val noteFontSizePt: Float = 18f,
+    val noteAlignment: TextNoteAlignment = TextNoteAlignment.LEFT,
+    val noteLineSpacing: Float = 1.32f,
+    val noteBorderStyle: BannerBorderStyle = BannerBorderStyle.NONE,
     val font: BannerFont = BannerFont.SANS_BOLD,
     val textStyle: BannerTextStyle = BannerTextStyle.OUTLINE,
     val borderStyle: BannerBorderStyle = BannerBorderStyle.DOUBLE_LINE,
@@ -242,7 +407,7 @@ data class TextBannerConfig(
 
 /**
  * Renders large horizontal banner text rotated 90 degrees clockwise across the roll
- * so text height fills the 8.5" roll width (or 2x/3x tiled height for Mega-Banners).
+ * (or upright portrait wrapped notes/lists down the roll in [TextPrintMode.NOTE]).
  */
 class TextBannerSource(
     override val widthDots: Int,
@@ -250,8 +415,9 @@ class TextBannerSource(
     override val dpi: Int = M832Protocol.DPI
 ) : BandSource {
 
-    private val tiles: Int = config.verticalTiles.coerceIn(1, 3)
-    private val activeTile: Int = config.tileIndex.coerceIn(0, tiles - 1)
+    private val isNoteMode: Boolean = config.printMode == TextPrintMode.NOTE
+    private val tiles: Int = if (isNoteMode) 1 else config.verticalTiles.coerceIn(1, 3)
+    private val activeTile: Int = if (isNoteMode) 0 else config.tileIndex.coerceIn(0, tiles - 1)
     private val virtualCrossHeightDots: Int = widthDots * tiles
 
     private val lines: List<String> = config.text
@@ -274,64 +440,151 @@ class TextBannerSource(
         isLinearText = true
     }
 
+    // Banner-mode state
     private val fittedTextSizePx: Float
     private val lineAdvancePx: Float
     private val strokeMetrics: BannerStrokeMetrics
+
+    // Note-mode state
+    private val noteMarginPx: Float
+    private val noteSidePadPx: Float
+    private val noteTopPadPx: Float
+    private val noteBottomPadPx: Float
+    private val noteFontPx: Float
+    private val noteLineAdvancePx: Float
+    private val notePaint: Paint
+    private val noteWrappedLines: List<WrappedNoteLine>
+    private val noteHeaderIconSizePx: Float
+    private val noteHeaderGapPx: Float
+    private val noteFooterIconSizePx: Float
+    private val noteFooterGapPx: Float
+
     private val iconCache = IconSpriteCache()
     override val totalHeightDots: Int
 
     init {
-        val usableCrossHeight = (virtualCrossHeightDots - paddingPx * 2f - borderInsetPx * 1.2f).coerceAtLeast(120f)
-        val lineCount = lines.size.coerceAtLeast(1)
-        val lineSpacingFactor = 1.12f
+        if (isNoteMode) {
+            fittedTextSizePx = 0f
+            lineAdvancePx = 0f
+            strokeMetrics = BannerStrokeMetrics(0f, 0f, 0f)
 
-        var trialSize = (usableCrossHeight / (lineCount * lineSpacingFactor)).coerceAtLeast(24f)
-        basePaint.textSize = trialSize
-        val fm = basePaint.fontMetrics
-        val singleGlyphHeight = (fm.descent - fm.ascent).coerceAtLeast(1f)
-        val totalGlyphSpan = singleGlyphHeight + (lineCount - 1) * trialSize * lineSpacingFactor
-        trialSize *= (usableCrossHeight / totalGlyphSpan) * 0.94f
-
-        val prelimLen = if (!config.autoLength) {
-            (config.fixedLengthFeet.coerceIn(0.5f, 32f) * 12f * dpi)
-        } else {
-            (virtualCrossHeightDots * 4f)
-        }
-        val prelimBookends = IconLayoutMath.computeTextBannerBookendLayout(
-            bannerLenPx = prelimLen,
-            bannerCrossPx = virtualCrossHeightDots.toFloat(),
-            paddingPx = paddingPx,
-            borderInsetPx = borderInsetPx,
-            leftSlot = config.leftIcon,
-            effectiveRightSlot = config.effectiveRightIcon
-        )
-        val totalReservedBookendW = prelimBookends.reservedLeftPx + prelimBookends.reservedRightPx
-
-        if (!config.autoLength) {
-            val targetLen = (config.fixedLengthFeet.coerceIn(0.5f, 32f) * 12f * dpi)
-            val prelimBleed = computeBannerStrokeMetrics(config.textStyle, trialSize, tiles).horizontalBleedPx
-            val usableLen = (targetLen - paddingPx * 2f - borderInsetPx * 1.2f - prelimBleed * 2f - totalReservedBookendW)
-                .coerceAtLeast(100f)
-            basePaint.textSize = trialSize
-            val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(1f)
-            if (maxLineW > usableLen) {
-                trialSize *= (usableLen / maxLineW)
+            noteMarginPx = TextNoteLayoutHelper.computeNoteMarginPx(widthDots, dpi)
+            val noteBorderPad = if (config.noteBorderStyle == BannerBorderStyle.NONE) {
+                0f
+            } else {
+                (dpi * 0.14f).coerceAtLeast(16f)
             }
-            fittedTextSizePx = trialSize.coerceAtLeast(18f)
-            basePaint.textSize = fittedTextSizePx
-            lineAdvancePx = fittedTextSizePx * lineSpacingFactor
-            strokeMetrics = computeBannerStrokeMetrics(config.textStyle, fittedTextSizePx, tiles)
-            totalHeightDots = targetLen.roundToInt().coerceAtLeast(dpi)
+            noteSidePadPx = noteMarginPx + noteBorderPad
+            noteTopPadPx = noteMarginPx + noteBorderPad
+            noteBottomPadPx = noteMarginPx + noteBorderPad
+
+            val usableNoteWidth = (widthDots - noteSidePadPx * 2f).coerceAtLeast(80f)
+            noteFontPx = TextNoteLayoutHelper.noteFontSizePx(config.noteFontSizePt, dpi)
+            noteLineAdvancePx = noteFontPx * config.noteLineSpacing.coerceIn(1.05f, 1.8f)
+            notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = config.font.typeface
+                textSize = noteFontPx
+                style = Paint.Style.FILL
+                color = Color.BLACK
+                hinting = Paint.HINTING_OFF
+                isSubpixelText = true
+                isLinearText = true
+                textAlign = if (config.noteAlignment == TextNoteAlignment.CENTER) {
+                    Paint.Align.CENTER
+                } else {
+                    Paint.Align.LEFT
+                }
+            }
+
+            noteWrappedLines = TextNoteLayoutHelper.wrapText(config.text, usableNoteWidth) { chunk ->
+                notePaint.measureText(chunk)
+            }
+
+            noteHeaderIconSizePx = config.leftIcon?.let { slot ->
+                min(usableNoteWidth * 0.45f, dpi * 1.4f) * slot.scaleFraction.coerceIn(0.35f, 1f)
+            } ?: 0f
+            noteHeaderGapPx = if (noteHeaderIconSizePx > 0f) (noteFontPx * 0.8f).coerceAtLeast(16f) else 0f
+
+            noteFooterIconSizePx = config.effectiveRightIcon?.let { slot ->
+                min(usableNoteWidth * 0.45f, dpi * 1.4f) * slot.scaleFraction.coerceIn(0.35f, 1f)
+            } ?: 0f
+            noteFooterGapPx = if (noteFooterIconSizePx > 0f) (noteFontPx * 0.8f).coerceAtLeast(16f) else 0f
+
+            totalHeightDots = TextNoteLayoutHelper.computeNoteTotalHeightDots(
+                lineCount = noteWrappedLines.size,
+                lineAdvancePx = noteLineAdvancePx,
+                topPadPx = noteTopPadPx,
+                bottomPadPx = noteBottomPadPx,
+                headerIconPx = noteHeaderIconSizePx + noteHeaderGapPx,
+                footerIconPx = noteFooterIconSizePx + noteFooterGapPx,
+                dpi = dpi
+            )
         } else {
-            fittedTextSizePx = trialSize.coerceAtLeast(18f)
-            basePaint.textSize = fittedTextSizePx
-            lineAdvancePx = fittedTextSizePx * lineSpacingFactor
-            strokeMetrics = computeBannerStrokeMetrics(config.textStyle, fittedTextSizePx, tiles)
-            val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(100f)
-            val autoLen = (maxLineW + strokeMetrics.horizontalBleedPx * 2f + paddingPx * 2f + borderInsetPx * 1.2f + totalReservedBookendW)
-                .roundToInt()
-                .coerceIn(dpi, 32 * 12 * dpi)
-            totalHeightDots = autoLen
+            noteMarginPx = 0f
+            noteSidePadPx = 0f
+            noteTopPadPx = 0f
+            noteBottomPadPx = 0f
+            noteFontPx = 0f
+            noteLineAdvancePx = 0f
+            notePaint = basePaint
+            noteWrappedLines = emptyList()
+            noteHeaderIconSizePx = 0f
+            noteHeaderGapPx = 0f
+            noteFooterIconSizePx = 0f
+            noteFooterGapPx = 0f
+
+            val usableCrossHeight = (virtualCrossHeightDots - paddingPx * 2f - borderInsetPx * 1.2f).coerceAtLeast(120f)
+            val lineCount = lines.size.coerceAtLeast(1)
+            val lineSpacingFactor = 1.12f
+
+            var trialSize = (usableCrossHeight / (lineCount * lineSpacingFactor)).coerceAtLeast(24f)
+            basePaint.textSize = trialSize
+            val fm = basePaint.fontMetrics
+            val singleGlyphHeight = (fm.descent - fm.ascent).coerceAtLeast(1f)
+            val totalGlyphSpan = singleGlyphHeight + (lineCount - 1) * trialSize * lineSpacingFactor
+            trialSize *= (usableCrossHeight / totalGlyphSpan) * 0.94f
+
+            val prelimLen = if (!config.autoLength) {
+                (config.fixedLengthFeet.coerceIn(0.5f, 32f) * 12f * dpi)
+            } else {
+                (virtualCrossHeightDots * 4f)
+            }
+            val prelimBookends = IconLayoutMath.computeTextBannerBookendLayout(
+                bannerLenPx = prelimLen,
+                bannerCrossPx = virtualCrossHeightDots.toFloat(),
+                paddingPx = paddingPx,
+                borderInsetPx = borderInsetPx,
+                leftSlot = config.leftIcon,
+                effectiveRightSlot = config.effectiveRightIcon
+            )
+            val totalReservedBookendW = prelimBookends.reservedLeftPx + prelimBookends.reservedRightPx
+
+            if (!config.autoLength) {
+                val targetLen = (config.fixedLengthFeet.coerceIn(0.5f, 32f) * 12f * dpi)
+                val prelimBleed = computeBannerStrokeMetrics(config.textStyle, trialSize, tiles).horizontalBleedPx
+                val usableLen = (targetLen - paddingPx * 2f - borderInsetPx * 1.2f - prelimBleed * 2f - totalReservedBookendW)
+                    .coerceAtLeast(100f)
+                basePaint.textSize = trialSize
+                val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(1f)
+                if (maxLineW > usableLen) {
+                    trialSize *= (usableLen / maxLineW)
+                }
+                fittedTextSizePx = trialSize.coerceAtLeast(18f)
+                basePaint.textSize = fittedTextSizePx
+                lineAdvancePx = fittedTextSizePx * lineSpacingFactor
+                strokeMetrics = computeBannerStrokeMetrics(config.textStyle, fittedTextSizePx, tiles)
+                totalHeightDots = targetLen.roundToInt().coerceAtLeast(dpi)
+            } else {
+                fittedTextSizePx = trialSize.coerceAtLeast(18f)
+                basePaint.textSize = fittedTextSizePx
+                lineAdvancePx = fittedTextSizePx * lineSpacingFactor
+                strokeMetrics = computeBannerStrokeMetrics(config.textStyle, fittedTextSizePx, tiles)
+                val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(100f)
+                val autoLen = (maxLineW + strokeMetrics.horizontalBleedPx * 2f + paddingPx * 2f + borderInsetPx * 1.2f + totalReservedBookendW)
+                    .roundToInt()
+                    .coerceIn(dpi, 32 * 12 * dpi)
+                totalHeightDots = autoLen
+            }
         }
     }
 
@@ -342,6 +595,14 @@ class TextBannerSource(
     override fun renderBand(startY: Int, bandHeight: Int, bitmap: Bitmap) {
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
+        if (isNoteMode) {
+            canvas.save()
+            canvas.translate(0f, -startY.toFloat())
+            drawVerticalNote(canvas, startY, bandHeight)
+            canvas.restore()
+            return
+        }
+
         canvas.save()
         canvas.translate(0f, -startY.toFloat())
         canvas.translate(widthDots.toFloat(), 0f)
@@ -357,6 +618,28 @@ class TextBannerSource(
     }
 
     override fun renderPreview(maxLongEdgePx: Int): Bitmap {
+        if (isNoteMode) {
+            val maxPreviewW = min(560, maxLongEdgePx.coerceIn(240, 1200))
+            val maxPreviewH = 2000
+            val widthScale = maxPreviewW.toFloat() / widthDots.toFloat()
+            val scaledH = (totalHeightDots * widthScale).roundToInt()
+            val scale = if (scaledH > maxPreviewH) {
+                maxPreviewH.toFloat() / totalHeightDots.toFloat()
+            } else {
+                widthScale
+            }
+            val previewW = (widthDots * scale).roundToInt().coerceAtLeast(120)
+            val previewH = (totalHeightDots * scale).roundToInt().coerceAtLeast(120)
+            val bmp = Bitmap.createBitmap(previewW, previewH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(Color.WHITE)
+            canvas.save()
+            canvas.scale(scale, scale)
+            drawVerticalNote(canvas, bandStartY = 0, bandHeight = totalHeightDots)
+            canvas.restore()
+            return bmp
+        }
+
         val aspect = virtualCrossHeightDots.toFloat() / totalHeightDots.toFloat()
         val previewW: Int
         val previewH: Int
@@ -388,6 +671,92 @@ class TextBannerSource(
             }
         }
         return bmp
+    }
+
+    private fun drawVerticalNote(canvas: Canvas, bandStartY: Int, bandHeight: Int) {
+        drawBorderForStyle(
+            canvas = canvas,
+            widthPx = widthDots.toFloat(),
+            heightPx = totalHeightDots.toFloat(),
+            style = config.noteBorderStyle,
+            margin = (noteMarginPx * 0.55f).coerceAtLeast(12f),
+            baseStrokePx = (dpi / 75f).coerceAtLeast(2.5f)
+        )
+
+        val headerSlot = config.leftIcon
+        if (headerSlot != null && noteHeaderIconSizePx > 0f) {
+            val left = (widthDots - noteHeaderIconSizePx) / 2f
+            val top = noteTopPadPx
+            val rect = IconRect(left, top, left + noteHeaderIconSizePx, top + noteHeaderIconSizePx)
+            if (IconLayoutMath.rectIntersectsBand(rect.top, rect.bottom, bandStartY, bandHeight)) {
+                iconCache.getOrRender(
+                    ref = headerSlot.icon,
+                    requestedSizePx = noteHeaderIconSizePx.roundToInt(),
+                    style = headerSlot.thermalStyle
+                )?.let { sprite ->
+                    IconSpriteCache.drawSpriteInRect(
+                        canvas = canvas,
+                        sprite = sprite,
+                        dst = rect,
+                        mirrorX = headerSlot.mirrorHorizontal
+                    )
+                }
+            }
+        }
+
+        val fm = notePaint.fontMetrics
+        val textTopY = noteTopPadPx + noteHeaderIconSizePx + noteHeaderGapPx
+        val firstBaselineY = textTopY - fm.ascent
+        val startIdx = (((bandStartY - firstBaselineY - fm.descent) / noteLineAdvancePx).toInt() - 1)
+            .coerceAtLeast(0)
+        val endIdx = (((bandStartY + bandHeight - firstBaselineY - fm.ascent) / noteLineAdvancePx).toInt() + 1)
+            .coerceAtMost(noteWrappedLines.lastIndex)
+
+        if (startIdx <= endIdx) {
+            for (idx in startIdx..endIdx) {
+                val line = noteWrappedLines[idx]
+                if (line.text.isBlank()) continue
+                val baselineY = firstBaselineY + idx * noteLineAdvancePx
+                val x = if (config.noteAlignment == TextNoteAlignment.CENTER) {
+                    widthDots / 2f
+                } else {
+                    noteSidePadPx + line.indentPx
+                }
+                canvas.drawText(line.text, x, baselineY, notePaint)
+            }
+        }
+
+        val footerSlot = config.effectiveRightIcon
+        if (footerSlot != null && noteFooterIconSizePx > 0f) {
+            val bottom = totalHeightDots - noteBottomPadPx
+            val top = bottom - noteFooterIconSizePx
+            val left = (widthDots - noteFooterIconSizePx) / 2f
+            val rect = IconRect(left, top, left + noteFooterIconSizePx, bottom)
+            if (IconLayoutMath.rectIntersectsBand(rect.top, rect.bottom, bandStartY, bandHeight)) {
+                iconCache.getOrRender(
+                    ref = footerSlot.icon,
+                    requestedSizePx = noteFooterIconSizePx.roundToInt(),
+                    style = footerSlot.thermalStyle
+                )?.let { sprite ->
+                    IconSpriteCache.drawSpriteInRect(
+                        canvas = canvas,
+                        sprite = sprite,
+                        dst = rect,
+                        mirrorX = footerSlot.mirrorHorizontal
+                    )
+                }
+            }
+        }
+
+        drawIconOverlaysInBand(
+            canvas = canvas,
+            canvasW = widthDots.toFloat(),
+            canvasH = totalHeightDots.toFloat(),
+            bandStartY = bandStartY,
+            bandHeight = bandHeight,
+            overlays = config.overlays,
+            iconCache = iconCache
+        )
     }
 
     private fun drawTileJoinMarks(canvas: Canvas, startY: Int, bandHeight: Int) {
@@ -488,28 +857,48 @@ class TextBannerSource(
     }
 
     private fun drawBorder(canvas: Canvas, bannerLen: Float, bannerCross: Float) {
-        if (config.borderStyle == BannerBorderStyle.NONE) return
-        val margin = (paddingPx * 0.35f).coerceAtLeast(24f)
+        drawBorderForStyle(
+            canvas = canvas,
+            widthPx = bannerLen,
+            heightPx = bannerCross,
+            style = config.borderStyle,
+            margin = (paddingPx * 0.35f).coerceAtLeast(24f),
+            baseStrokePx = 10f
+        )
+    }
+
+    private fun drawBorderForStyle(
+        canvas: Canvas,
+        widthPx: Float,
+        heightPx: Float,
+        style: BannerBorderStyle,
+        margin: Float,
+        baseStrokePx: Float
+    ) {
+        if (style == BannerBorderStyle.NONE) return
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
+            this.style = Paint.Style.STROKE
             color = Color.BLACK
-            strokeWidth = 10f
+            strokeWidth = baseStrokePx
         }
-        when (config.borderStyle) {
+        when (style) {
             BannerBorderStyle.NONE -> Unit
             BannerBorderStyle.SINGLE_LINE -> {
-                canvas.drawRect(margin, margin, bannerLen - margin, bannerCross - margin, borderPaint)
+                canvas.drawRect(margin, margin, widthPx - margin, heightPx - margin, borderPaint)
             }
             BannerBorderStyle.DOUBLE_LINE -> {
-                canvas.drawRect(margin, margin, bannerLen - margin, bannerCross - margin, borderPaint)
-                borderPaint.strokeWidth = 5f
-                val inner = margin + 22f
-                canvas.drawRect(inner, inner, bannerLen - inner, bannerCross - inner, borderPaint)
+                canvas.drawRect(margin, margin, widthPx - margin, heightPx - margin, borderPaint)
+                borderPaint.strokeWidth = (baseStrokePx * 0.5f).coerceAtLeast(1.5f)
+                val inner = margin + (baseStrokePx * 2.2f).coerceAtLeast(10f)
+                canvas.drawRect(inner, inner, widthPx - inner, heightPx - inner, borderPaint)
             }
             BannerBorderStyle.DASHED -> {
-                borderPaint.strokeWidth = 12f
-                borderPaint.pathEffect = DashPathEffect(floatArrayOf(42f, 24f), 0f)
-                canvas.drawRect(margin, margin, bannerLen - margin, bannerCross - margin, borderPaint)
+                borderPaint.strokeWidth = (baseStrokePx * 1.2f).coerceAtLeast(2.5f)
+                borderPaint.pathEffect = DashPathEffect(
+                    floatArrayOf((baseStrokePx * 4.2f).coerceAtLeast(14f), (baseStrokePx * 2.4f).coerceAtLeast(8f)),
+                    0f
+                )
+                canvas.drawRect(margin, margin, widthPx - margin, heightPx - margin, borderPaint)
             }
         }
     }
