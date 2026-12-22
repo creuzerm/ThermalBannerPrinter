@@ -22,7 +22,7 @@ All hardware-, protocol-, and transport-level specifications are decoupled from 
 ### 2.1 Guiding UX Principles
 - **Print-Driver-First:** Printing from Chrome, Gmail, Photos, or PDF viewers is the primary, zero-friction path. Setup exists to get the user ready to print from other apps in under two minutes.
 - **Easy by Default, Powerful on Demand:** New users start in **Easy Mode**, seeing only printer names, connection status, paper size, and darkness. Wire-level parameters remain tucked behind an explicit **Advanced Mode** toggle.
-- **Self-Documenting Advanced Controls:** Every control exposed in Advanced Mode must include concise inline help text (expandable helper or subtitle) explaining **what it does**, **when to change it**, and **concrete examples**.
+- **Self-Documenting Controls Across All Features:** Every tab, studio control, media/label option, icon/sticker tool, printer profile field, and driver setting must provide concise inline help text explaining **what it does**, paired with a tap-to-expand contextual help detail (`?`) covering **when to use/change it** and **concrete examples**, plus an in-app **Quick Navigation Guide** and a persisted **Show Inline Help Hints** toggle (default `ON`) accessible from the top bar and Driver tab.
 
 ### 2.2 First-Run Onboarding & Easy Mode (Default)
 1. **Guided Driver Activation:** A clean checklist walks new users through granting required runtime permissions (Bluetooth, optional USB-C OTG, Notifications) in plain language and provides a one-tap button + live status indicator to enable **Thermal Banner Printer Driver** in Android Printing Settings.
@@ -37,7 +37,19 @@ All hardware-, protocol-, and transport-level specifications are decoupled from 
 - **Switch Printers:** In-app tools show the active printer in a compact top selector; all saved printers remain **concurrently published** to Android's system Print dialog so users pick their target directly inside third-party apps without reopening Thermal Banner Printer first.
 - **Remove Printers:** Users can remove any saved printer from the fleet with a confirmation prompt. Removal immediately deletes the stored profile and unpublishes it from `ThermalPrintService`, safely reassigning the active printer if another saved profile remains (or returning to the empty-state Add Printer prompt if none remain).
 
-### 2.4 Advanced Mode & Mandatory Contextual Help Text
+### 2.4 Mandatory Contextual Help Across All Features & Advanced Controls
+Every feature across all five app tabs (**Banner**, **Docs**, **Maker**, **Printer**, **Driver**) plus **Icon Add-Ons & Sticker Overlays** must include concise inline help text (toggleable via **Show Inline Help Hints**) and a tap-to-expand `?` helper with **when to use** guidance and **concrete examples**, backed by a top-bar **App Navigation Guide** dialog.
+
+#### All-Features Help Coverage
+| App Area | Covered Controls & Navigation Help |
+| :--- | :--- |
+| **Top-Bar App Navigation Guide** | Quick `?` menu explaining System Print (`PrintService`), Share sheet (`ACTION_SEND`), all 5 tabs with one-tap tab jump, and the global **Inline Help Hints** toggle. |
+| **Banner & Note Studio (`Banner`)** | Print Mode (`Banner` vs. `Note / Scroll`), `ACTION_SEND` shared-text default, `1-Bit Preview` / `Mirror` / `Invert`, Note size (`8–48 pt`) / alignment / line spacing, Mega-Banner strips (`1×–3×`), letter fill styles, fonts, borders, and Auto/Fixed length (`1–32 ft`). |
+| **Docs, Media, Fan-Fold & Labels (`Docs`)** | Paper/Media mode (`Banner Roll`, `Fan-Fold Sheet`, `4x6 & Labels`), sheet/label sizes & sensors, Quick Toggles (`Auto Contrast`, `Remove BG`, `1-Bit Preview`, `Mirror`, `Invert`), Crop presets (`Auto Smart`, `Full`, halves, `Manual Box`), `Crisp Barcode Mode`, Fit mode, Content Scale (`25%–150%`), PDF Page Range & Reverse Order, Auto-Rotate, Mega-Banner (`1×–4×`), Seamless PDF stitch, Proportional/Fixed length (`0.25–32 ft`), Copies, and Tone/Contrast (`Brightness`, `Contrast`, `White Clip 0%–50%`, `Dither Threshold`). |
+| **Quick Label Maker (`Maker`)** | Label templates (`QR + Text`, `Wi-Fi QR`, `Code-128`, `Storage Bin`, `Address`), Target Label Size, Wi-Fi security (`WPA`/`WEP`/`Open`), Border Frame, and Copies. |
+| **Icons & Sticker Overlays** | Flanking Header/Footer & Bookend slots (with mirror toggle), Label Badge slot, Freeform Sticker Overlays (`X`/`Y`/Size/Rotation), and zero-`INTERNET` Obtainium Icon Add-Ons. |
+| **Printer & Driver Settings (`Printer` / `Driver`)** | Saved fleet & Quick-Add templates, BT/USB discovery, System Print Driver link, Custom Media Presets, Roll Width, Label Alignment/Offset/Post-Feed, Fan-Fold Trim, Darkness, Dither Mode, Block Mode, Cooldown Pause, Pacing Delay, Tear-Off Feed, Calibration tests, Recent Jobs, and Diagnostic Logs, plus all hardware/protocol overrides below. |
+
 Toggling **Advanced Mode** unlocks full hardware, protocol, and transport overrides for unsupported clones, dual-firmware hardware revisions, and fine calibration. **Every advanced field must display inline help text with examples:**
 
 | Advanced Control | Required Inline Help Pattern (Explanation + Trigger + Example) |
@@ -98,7 +110,7 @@ To keep product requirements independent of specific printer models and wire enc
 
 ### 4.2 Printer Setup, Easy/Advanced Modes & Fleet Management
 - **Easy Mode / Advanced Mode Toggle:** Persisted UI preference defaulting to **Easy Mode** for streamlined onboarding and hiding wire/transport overrides until **Advanced Mode** is enabled.
-- **Inline Contextual Help:** Every Advanced Mode setting renders explanatory help text with trigger conditions and concrete examples.
+- **Inline Contextual Help & Navigation Guide:** All 5 tabs (**Banner**, **Docs**, **Maker**, **Printer**, **Driver**) and Icon Studio sections render inline + tap-to-expand (`?`) contextual help text with trigger conditions and concrete examples from a centralized pure-Kotlin `FeatureHelpCatalog`, paired with a top-bar **App Navigation Guide** and a persisted `showHelpHints` toggle (default `true`).
 - **Add / Switch / Remove Fleet:** Supports adding multiple printers (via Easy Mode curated templates or Advanced Mode custom profiles), switching the active printer, and removing saved printers with confirmation and clean `PrintService` updates.
 
 ### 4.3 Secondary — Continuous Banners & Multi-Page Mega-Banner Tiling
@@ -128,6 +140,6 @@ To keep product requirements independent of specific printer models and wire enc
 - **Android Compatibility & Offline Privacy:** `minSdk = 26`, `targetSdk = 34`; handles Android 12+ Bluetooth (`BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`) and Android 13+ notification (`POST_NOTIFICATIONS`) runtime permissions; 100% local/offline (`INTERNET` permission omitted from the core APK—all on-demand icon downloads and optional local AI inspection reside in external add-on/companion APKs).
 
 ### CI/CD Quality & Testing Gates
-- **Tier 1 (Active CI Gates):** JVM TDD unit suite (protocol framing, band-boundary dithering for Floyd-Steinberg & Atkinson, non-byte-aligned widths, noisy/truncated status parsing, `ThermalPrintService` default-media anti-strip-slicing & printer-ID routing, `PrintHistoryStore` JSON/cap/dedup, media sizing, Note / Scroll word-wrapping & sizing math, outline text render passes & stroke scaling, transport locking, brand-free templates, plugin contract & context-seeding extraction/privacy rules, SVG allowlist sanitization, and icon slot/overlay layout math), Android Lint (`lintDebug`), Debug + Release APK compilation (`assembleDebug`, `assembleRelease`), APK offline/manifest verification (confirming `android.permission.INTERNET` is absent and `BIND_PRINT_SERVICE` + `ACTION_SEND` are present), and `apksigner verify` on tagged releases.
+- **Tier 1 (Active CI Gates):** JVM TDD unit suite (protocol framing, band-boundary dithering for Floyd-Steinberg & Atkinson, non-byte-aligned widths, noisy/truncated status parsing, `ThermalPrintService` default-media anti-strip-slicing & printer-ID routing, `PrintHistoryStore` JSON/cap/dedup, media sizing, Note / Scroll word-wrapping & sizing math, outline text render passes & stroke scaling, transport locking, brand-free templates, `FeatureHelpCatalog` 100% topic coverage & brand-free help copy validation, plugin contract & context-seeding extraction/privacy rules, SVG allowlist sanitization, and icon slot/overlay layout math), Android Lint (`lintDebug`), Debug + Release APK compilation (`assembleDebug`, `assembleRelease`), APK offline/manifest verification (confirming `android.permission.INTERNET` is absent and `BIND_PRINT_SERVICE` + `ACTION_SEND` are present), and `apksigner verify` on tagged releases.
 - **Tier 2 (Planned — Framework/Robolectric):** `ImageUriDecoder` fallback chain & EXIF rotation, renderer memory/output checks, and transport discovery/hint fakes.
 - **Tier 3 (Planned — Emulator Compose UI):** End-to-end Easy/Advanced onboarding, Add/Switch/Remove printer flows, and `ACTION_SEND` launch checks on API 34 emulator.

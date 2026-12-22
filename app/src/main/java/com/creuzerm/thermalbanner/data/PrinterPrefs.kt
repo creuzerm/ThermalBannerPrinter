@@ -346,6 +346,7 @@ data class DriverSettings(
     val labelPostFeedUnits: Int = 0,
     val customPresets: List<CustomMediaPreset> = emptyList(),
     val sharedTextDefaultMode: TextPrintMode = TextPrintMode.BANNER,
+    val showHelpHints: Boolean = true,
     // Multi-printer roster
     val savedPrinters: List<SavedPrinterProfile> = emptyList(),
     val activePrinterId: String? = null
@@ -540,6 +541,7 @@ class PrinterPrefs(context: Context) {
                 prefs.getString("shared_text_default_mode", null),
                 TextPrintMode.BANNER
             ),
+            showHelpHints = prefs.getBoolean("show_help_hints", true),
             savedPrinters = savedPrinters,
             activePrinterId = activePrinterId
         )
@@ -578,6 +580,7 @@ class PrinterPrefs(context: Context) {
             .putInt("label_post_feed_units", active?.labelPostFeedUnits ?: settings.labelPostFeedUnits)
             .putString("custom_presets_json", CustomMediaPreset.listToJson(settings.customPresets))
             .putString("shared_text_default_mode", settings.sharedTextDefaultMode.name)
+            .putBoolean("show_help_hints", settings.showHelpHints)
             .putString("saved_printers_json", SavedPrinterProfile.listToJson(settings.savedPrinters))
             .putString("active_printer_id", settings.activePrinterId)
             .apply()

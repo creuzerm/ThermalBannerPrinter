@@ -201,6 +201,7 @@ fun SmartBannerIconsSection(
     config: TextBannerConfig,
     installedPlugins: List<IconPluginInfo>,
     isNoteMode: Boolean = false,
+    showHelpHints: Boolean = true,
     onUpdateText: ((TextBannerConfig) -> TextBannerConfig) -> Unit,
     onPickLocalIcon: (IconPickerTarget) -> Unit,
     onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit,
@@ -214,22 +215,20 @@ fun SmartBannerIconsSection(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (isNoteMode) "Header / Footer Icons" else "Banner Bookend Icons",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                TextButton(onClick = onOpenAddOns) {
-                    Icon(Icons.Rounded.Extension, null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add-Ons (${installedPlugins.size})")
+            HelpOptionLabel(
+                title = if (isNoteMode) "Header / Footer Icons" else "Banner Bookend Icons",
+                topicId = HelpTopicId.ICONS_BOOKENDS,
+                showHelpHints = showHelpHints,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                trailingContent = {
+                    TextButton(onClick = onOpenAddOns) {
+                        Icon(Icons.Rounded.Extension, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add-Ons (${installedPlugins.size})")
+                    }
                 }
-            }
+            )
 
             BannerSlotEditor(
                 label = if (isNoteMode) "Top Header Icon" else "Left Bookend Icon",
@@ -242,20 +241,19 @@ fun SmartBannerIconsSection(
                 onUpdateSlot = { updated -> onUpdateText { it.copy(leftIcon = updated) } }
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (isNoteMode) "Mirror Top Icon to Bottom" else "Mirror Left Icon to Right End",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Switch(
-                    checked = config.mirrorLeftToRight,
-                    onCheckedChange = { checked -> onUpdateText { it.copy(mirrorLeftToRight = checked) } }
-                )
-            }
+            HelpSwitchRow(
+                title = if (isNoteMode) "Mirror Top Icon to Bottom" else "Mirror Left Icon to Right End",
+                subtitle = if (isNoteMode) {
+                    "Repeats the header icon symmetrically at the bottom of the note."
+                } else {
+                    "Repeats the left bookend icon symmetrically at the right end of the banner."
+                },
+                topicId = HelpTopicId.ICONS_BOOKENDS,
+                checked = config.mirrorLeftToRight,
+                onCheckedChange = { checked -> onUpdateText { it.copy(mirrorLeftToRight = checked) } },
+                showHelpHints = showHelpHints,
+                titleStyle = MaterialTheme.typography.bodyMedium
+            )
 
             if (!config.mirrorLeftToRight) {
                 BannerSlotEditor(
@@ -338,6 +336,7 @@ private fun BannerSlotEditor(
 fun SmartLabelBadgeSection(
     badge: LabelIconSlot?,
     installedPlugins: List<IconPluginInfo>,
+    showHelpHints: Boolean = true,
     onUpdateBadge: (LabelIconSlot?) -> Unit,
     onPickLocalIcon: (IconPickerTarget) -> Unit,
     onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit,
@@ -351,22 +350,22 @@ fun SmartLabelBadgeSection(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (badge != null) "Label Badge: ${badge.icon.displayName}" else "Label Badge Icon",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                if (badge != null) {
-                    IconButton(onClick = { onUpdateBadge(null) }) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Remove badge icon")
+            HelpOptionLabel(
+                title = if (badge != null) "Label Badge: ${badge.icon.displayName}" else "Label Badge Icon",
+                topicId = HelpTopicId.ICONS_LABEL_BADGE,
+                showHelpHints = showHelpHints,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                trailingContent = if (badge != null) {
+                    {
+                        IconButton(onClick = { onUpdateBadge(null) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Remove badge icon")
+                        }
                     }
+                } else {
+                    null
                 }
-            }
+            )
             IconAcquireButtonsRow(
                 installedPlugins = installedPlugins,
                 target = IconPickerTarget.LABEL_BADGE,
@@ -406,6 +405,7 @@ fun StickerOverlaysSection(
     overlays: List<IconOverlay>,
     target: IconPickerTarget,
     installedPlugins: List<IconPluginInfo>,
+    showHelpHints: Boolean = true,
     onPickLocalIcon: (IconPickerTarget) -> Unit,
     onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit,
     onUpdateOverlay: (IconOverlay) -> Unit,
@@ -420,22 +420,20 @@ fun StickerOverlaysSection(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Sticker Overlays (${overlays.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                TextButton(onClick = onOpenAddOns) {
-                    Icon(Icons.Rounded.Add, null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add-Ons")
+            HelpOptionLabel(
+                title = "Sticker Overlays (${overlays.size})",
+                topicId = HelpTopicId.ICONS_OVERLAYS,
+                showHelpHints = showHelpHints,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                trailingContent = {
+                    TextButton(onClick = onOpenAddOns) {
+                        Icon(Icons.Rounded.Add, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add-Ons")
+                    }
                 }
-            }
+            )
 
             IconAcquireButtonsRow(
                 installedPlugins = installedPlugins,
@@ -493,14 +491,7 @@ fun StickerOverlaysSection(
                         }
 
                         Text(
-                            String.format(
-                                Locale.US,
-                                "X: %d%% • Y: %d%% • Size: %d%% • Rot: %d°",
-                                (overlay.normalizedX * 100).roundToInt(),
-                                (overlay.normalizedY * 100).roundToInt(),
-                                (overlay.scaleFraction * 100).roundToInt(),
-                                overlay.rotationDeg.roundToInt()
-                            ),
+                            "Horizontal Position (X): ${(overlay.normalizedX * 100).roundToInt()}%",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Slider(
@@ -508,10 +499,18 @@ fun StickerOverlaysSection(
                             onValueChange = { v -> onUpdateOverlay(overlay.copy(normalizedX = v)) },
                             valueRange = 0.05f..0.95f
                         )
+                        Text(
+                            "Vertical Position (Y): ${(overlay.normalizedY * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Slider(
                             value = overlay.normalizedY,
                             onValueChange = { v -> onUpdateOverlay(overlay.copy(normalizedY = v)) },
                             valueRange = 0.05f..0.95f
+                        )
+                        Text(
+                            "Sticker Size: ${(overlay.scaleFraction * 100).roundToInt()}% • Rotation: ${overlay.rotationDeg.roundToInt()}°",
+                            style = MaterialTheme.typography.bodySmall
                         )
                         Slider(
                             value = overlay.scaleFraction,

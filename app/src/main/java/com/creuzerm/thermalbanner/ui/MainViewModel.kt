@@ -688,6 +688,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings { it.copy(sharedTextDefaultMode = mode) }
     }
 
+    fun setShowHelpHints(enabled: Boolean) {
+        _uiState.update { state ->
+            val next = state.settings.copy(showHelpHints = enabled)
+            prefs.save(next)
+            state.copy(settings = next)
+        }
+    }
+
     fun updateTextConfig(transform: (TextBannerConfig) -> TextBannerConfig) {
         _uiState.update { state ->
             state.copy(textState = state.textState.copy(config = transform(state.textState.config)))
