@@ -44,6 +44,8 @@ import com.creuzerm.thermalbanner.render.CalibrationStripSource
 import com.creuzerm.thermalbanner.render.FanFoldCalibrationSource
 import com.creuzerm.thermalbanner.render.FitMode
 import com.creuzerm.thermalbanner.render.ImageBannerSource
+import com.creuzerm.thermalbanner.render.ImageLumaStats
+import com.creuzerm.thermalbanner.render.ImageToneAnalyzer
 import com.creuzerm.thermalbanner.render.LabelCalibrationSource
 import com.creuzerm.thermalbanner.render.LabelMakerConfig
 import com.creuzerm.thermalbanner.render.LabelMakerSource
@@ -63,7 +65,9 @@ import com.creuzerm.thermalbanner.render.TextPrintMode
 import com.creuzerm.thermalbanner.render.buildBannerPrintUnits
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.computeTileIndices
+import com.creuzerm.thermalbanner.render.extractLumaStats
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
+import com.creuzerm.thermalbanner.render.renderAdjustedTonePreviewBitmap
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
 import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.service.PrintExecutionHost
@@ -213,6 +217,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var mediaCacheJob: Job? = null
     private var labelMakerPreviewJob: Job? = null
     private var lastAppliedStagedJobId: String? = null
+    @Volatile
+    private var lastMediaLumaStats: ImageLumaStats? = null
     @Volatile
     private var activeDrainSkipSignal: CompletableDeferred<Unit>? = null
 
@@ -871,6 +877,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         lastAppliedStagedJobId = staged.jobId
+        lastMediaLumaStats = null
         mediaCacheJob?.cancel()
         ThermalPrintJobBridge.dismissHandoffNotification(getApplication())
 
@@ -1017,6 +1024,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMediaUri(uri: Uri, mimeType: String?, displayName: String, cacheLocally: Boolean = false) {
         mediaCacheJob?.cancel()
+        lastMediaLumaStats = null
         val isPdf = mimeType?.contains("pdf", ignoreCase = true) == true ||
             uri.toString().endsWith(".pdf", ignoreCase = true) ||
             displayName.endsWith(".pdf", ignoreCase = true)
@@ -1098,6 +1106,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateMediaOptions(transform: (MediaSelectionState) -> MediaSelectionState) {
         _uiState.update { state ->
             state.copy(mediaState = transform(state.mediaState))
+        }
+        if (_uiState.value.mediaState.uri != null) {
+            scheduleMediaPreview()
+        }
+    }
+
+    fun autoContrastMedia() {
+        val current = _uiState.value.mediaState
+        if (current.uri == null) return
+        val result = ImageToneAnalyzer.computeAutoContrast(lastMediaLumaStats, current.adjustments)
+        _uiState.update { state ->
+            state.copy(mediaState = state.mediaState.copy(adjustments = result.adjustments))
+        }
+        appendLog(result.summary)
+        scheduleMediaPreview()
+    }
+
+    fun toggleRemoveBackground() {
+        val current = _uiState.value.mediaState
+        if (current.uri == null) return
+        val adj = current.adjustments
+        val nextWhiteClip = if (adj.isRemoveBackgroundEnabled) {
+            ImageToneAnalyzer.WHITE_CLIP_OFF
+        } else {
+            ImageToneAnalyzer.suggestRemoveBackgroundWhiteClip(lastMediaLumaStats, adj)
+        }
+        _uiState.update { state ->
+            state.copy(mediaState = state.mediaState.copy(adjustments = adj.copy(whiteClip = nextWhiteClip)))
+        }
+        if (nextWhiteClip < ImageToneAnalyzer.WHITE_CLIP_OFF) {
+            appendLog("Remove Background enabled: < ${ImageToneAnalyzer.whiteClipToGrayPercent(nextWhiteClip)}% gray → white")
+        } else {
+            appendLog("Remove Background disabled")
+        }
+        scheduleMediaPreview()
+    }
+
+    fun resetMediaAdjustments() {
+        _uiState.update { state ->
+            state.copy(mediaState = state.mediaState.copy(adjustments = M832Protocol.ImageAdjustments()))
         }
         if (_uiState.value.mediaState.uri != null) {
             scheduleMediaPreview()
@@ -1188,11 +1236,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val source = TextBannerSource(widthDots, textSt.config, dpi)
                 try {
                     val rawBmp = source.renderPreview(1400)
-                    val finalBmp = if (textSt.showThermalPreview) {
-                        renderThermalPreviewBitmap(rawBmp, settings.effectiveDitherMode, textSt.adjustments).also {
-                            rawBmp.recycle()
+                    val finalBmp = when {
+                        textSt.showThermalPreview -> {
+                            renderThermalPreviewBitmap(rawBmp, settings.effectiveDitherMode, textSt.adjustments).also {
+                                rawBmp.recycle()
+                            }
                         }
-                    } else rawBmp
+                        !textSt.adjustments.isLumaIdentity || textSt.adjustments.mirrorHorizontal -> {
+                            renderAdjustedTonePreviewBitmap(rawBmp, textSt.adjustments).also {
+                                rawBmp.recycle()
+                            }
+                        }
+                        else -> rawBmp
+                    }
                     val perTileEst = driver.estimateJobBytes(
                         widthDots = source.widthDots,
                         totalHeightDots = source.totalHeightDots,
@@ -1289,11 +1345,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val source = openBannerMediaSource(media, widthDots, media.tileIndex, dpi)
                         try {
                             val rawBmp = source.renderPreview(1400)
-                            val finalBmp = if (media.showThermalPreview) {
-                                renderThermalPreviewBitmap(rawBmp, settings.effectiveDitherMode, media.adjustments).also {
-                                    rawBmp.recycle()
+                            lastMediaLumaStats = extractLumaStats(rawBmp)
+                            val finalBmp = when {
+                                media.showThermalPreview -> {
+                                    renderThermalPreviewBitmap(rawBmp, settings.effectiveDitherMode, media.adjustments).also {
+                                        rawBmp.recycle()
+                                    }
                                 }
-                            } else rawBmp
+                                !media.adjustments.isLumaIdentity || media.adjustments.mirrorHorizontal -> {
+                                    renderAdjustedTonePreviewBitmap(rawBmp, media.adjustments).also {
+                                        rawBmp.recycle()
+                                    }
+                                }
+                                else -> rawBmp
+                            }
                             val perCopyEst = driver.estimateJobBytes(
                                 widthDots = source.widthDots,
                                 totalHeightDots = source.totalHeightDots,
@@ -1333,11 +1398,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         try {
                             val clampedPage = media.previewPageIndex.coerceIn(0, (source.pageCount - 1).coerceAtLeast(0))
                             val rawBmp = source.renderPagePreview(clampedPage, 1000)
-                            val finalBmp = if (media.showThermalPreview) {
-                                renderThermalPreviewBitmap(rawBmp, dither, media.adjustments).also {
-                                    rawBmp.recycle()
+                            lastMediaLumaStats = extractLumaStats(rawBmp)
+                            val finalBmp = when {
+                                media.showThermalPreview -> {
+                                    renderThermalPreviewBitmap(rawBmp, dither, media.adjustments).also {
+                                        rawBmp.recycle()
+                                    }
                                 }
-                            } else rawBmp
+                                !media.adjustments.isLumaIdentity || media.adjustments.mirrorHorizontal -> {
+                                    renderAdjustedTonePreviewBitmap(rawBmp, media.adjustments).also {
+                                        rawBmp.recycle()
+                                    }
+                                }
+                                else -> rawBmp
+                            }
                             val est = driver.estimatePagedJobBytes(
                                 widthDots = source.outputWidthDots,
                                 pageHeightDots = source.pageHeightDots,
@@ -1719,6 +1793,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .getOrDefault(M832Protocol.PaperProfile.LABEL_4X6)
                 val profId = obj.optString("profileId", "").takeIf { it.isNotBlank() }
                 val copies = obj.optInt("copies", 1).coerceIn(1, 50)
+                lastMediaLumaStats = null
                 _uiState.update { st ->
                     st.copy(
                         mediaState = st.mediaState.copy(

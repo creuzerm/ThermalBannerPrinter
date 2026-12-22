@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,6 +58,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -103,6 +106,7 @@ import com.creuzerm.thermalbanner.data.DriverSettings
 import com.creuzerm.thermalbanner.data.PrintHistoryEntry
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.icons.IconPickerTarget
+import com.creuzerm.thermalbanner.render.ImageToneAnalyzer
 import com.creuzerm.thermalbanner.icons.IconPluginInfo
 import com.creuzerm.thermalbanner.protocol.AutoCutMode
 import com.creuzerm.thermalbanner.protocol.BitOrder
@@ -356,6 +360,9 @@ fun ThermalBannerApp(
                         onPickPdf = onPickPdf,
                         onSetPrintMode = viewModel::setPrintMode,
                         onUpdateMedia = viewModel::updateMediaOptions,
+                        onAutoContrast = viewModel::autoContrastMedia,
+                        onToggleRemoveBackground = viewModel::toggleRemoveBackground,
+                        onResetAdjustments = viewModel::resetMediaAdjustments,
                         onUpdateActivePrinter = viewModel::updateActivePrinter,
                         onPickLocalIcon = onPickLocalIcon,
                         onPickPluginIcon = onPickPluginIcon,
@@ -925,6 +932,9 @@ private fun MediaBannerTab(
     onPickPdf: () -> Unit,
     onSetPrintMode: (M832Protocol.MediaCategory) -> Unit,
     onUpdateMedia: ((MediaSelectionState) -> MediaSelectionState) -> Unit,
+    onAutoContrast: () -> Unit,
+    onToggleRemoveBackground: () -> Unit,
+    onResetAdjustments: () -> Unit,
     onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
     onPickLocalIcon: (IconPickerTarget) -> Unit,
     onPickPluginIcon: (IconPluginInfo, IconPickerTarget) -> Unit,
@@ -1218,6 +1228,22 @@ private fun MediaBannerTab(
 
             // Live 1-bit Thermal Preview & Image Adjustments
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = onAutoContrast,
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.AutoFixHigh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    label = { Text("Auto Contrast") }
+                )
+                FilterChip(
+                    selected = media.adjustments.isRemoveBackgroundEnabled,
+                    onClick = onToggleRemoveBackground,
+                    label = { Text("Remove BG") }
+                )
                 FilterChip(
                     selected = media.showThermalPreview,
                     onClick = { onUpdateMedia { it.copy(showThermalPreview = !it.showThermalPreview) } },
@@ -1494,12 +1520,46 @@ private fun MediaBannerTab(
                 }
             }
 
-            // Pre-dither tone sliders
-            Column {
-                Text(
-                    "Brightness: ${media.adjustments.brightness} • Contrast: ${String.format(Locale.US, "%.1f×", media.adjustments.contrast)} • Threshold: ${media.adjustments.threshold}",
-                    style = MaterialTheme.typography.labelLarge
-                )
+            // Pre-dither tone & background cleanup controls
+            val grayCutoffPct = ImageToneAnalyzer.whiteClipToGrayPercent(media.adjustments.whiteClip)
+            val brightnessText = if (media.adjustments.brightness > 0) "+${media.adjustments.brightness}" else "${media.adjustments.brightness}"
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Tone & Contrast", style = MaterialTheme.typography.labelLarge)
+                    TextButton(
+                        onClick = onResetAdjustments,
+                        enabled = media.adjustments != M832Protocol.ImageAdjustments()
+                    ) { Text("Reset") }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = onAutoContrast) {
+                        Icon(
+                            Icons.Rounded.AutoFixHigh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Auto Contrast")
+                    }
+                    FilterChip(
+                        selected = media.adjustments.isRemoveBackgroundEnabled,
+                        onClick = onToggleRemoveBackground,
+                        label = {
+                            Text(
+                                if (media.adjustments.isRemoveBackgroundEnabled) {
+                                    "Remove Background (<$grayCutoffPct% gray)"
+                                } else {
+                                    "Remove Background"
+                                }
+                            )
+                        }
+                    )
+                }
+                Text("Brightness: $brightnessText", style = MaterialTheme.typography.bodySmall)
                 Slider(
                     value = media.adjustments.brightness.toFloat(),
                     onValueChange = { v ->
@@ -1507,13 +1567,34 @@ private fun MediaBannerTab(
                     },
                     valueRange = -80f..80f
                 )
+                Text(
+                    "Contrast: ${String.format(Locale.US, "%.1f×", media.adjustments.contrast)}",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Slider(
-                    value = media.adjustments.contrast,
+                    value = media.adjustments.contrast.coerceIn(0.5f, 2.5f),
                     onValueChange = { v ->
                         onUpdateMedia { it.copy(adjustments = it.adjustments.copy(contrast = (v * 10f).roundToInt() / 10f)) }
                     },
-                    valueRange = 0.5f..2.2f
+                    valueRange = 0.5f..2.5f
                 )
+                Text(
+                    if (grayCutoffPct <= 0) {
+                        "Remove Background: Off"
+                    } else {
+                        "Remove Background: < $grayCutoffPct% gray → White (luma ≥ ${media.adjustments.whiteClip})"
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Slider(
+                    value = grayCutoffPct.toFloat(),
+                    onValueChange = { v ->
+                        val nextClip = ImageToneAnalyzer.grayPercentToWhiteClip(v.roundToInt())
+                        onUpdateMedia { it.copy(adjustments = it.adjustments.copy(whiteClip = nextClip)) }
+                    },
+                    valueRange = 0f..50f
+                )
+                Text("Dither Threshold: ${media.adjustments.threshold}", style = MaterialTheme.typography.bodySmall)
                 Slider(
                     value = media.adjustments.threshold.toFloat(),
                     onValueChange = { v ->

@@ -21,6 +21,7 @@
 - Chain fallbacks: `openInputStream` + `BitmapFactory` → `openFileDescriptor("r")` + `BitmapFactory.decodeFileDescriptor` → API 28+ `ImageDecoder.decodeBitmap` (`decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE`). Use framework `android.media.ExifInterface` (`minSdk >= 24`).
 - Keep pure-Kotlin crop, scale (`25%–150%`), banner length (`0.25–32 ft`), `1×–4×` poster-tiling, and multi-copy banner sequencing (`buildBannerPrintUnits`) math in `MediaSizingHelper`, covered by `MediaSizingAndBridgeTddTest`.
 - Keep pure-Kotlin Note / Scroll wrapping and upright sizing in `TextNoteLayoutHelper` (`TextNoteModeTddTest`), and persist `DriverSettings.sharedTextDefaultMode` across Android `ACTION_SEND` text shares.
+- Keep pure-Kotlin Auto Contrast and Remove Background white-clip math (`0%–50%` gray → pure white, clamped `whiteClip >= 128`) in `ImageToneAnalyzer` (`ImageToneAndContrastTddTest`), always extracting `ImageLumaStats` from raw unadjusted preview bitmaps before tone/1-bit rendering so Auto Contrast remains idempotent.
 
 ## Bluetooth Drain, Flow Control & Persistent Sessions
 - Model new transport/protocol capabilities generically on `ThermalProtocolDriver` + `SavedPrinterProfile` with safe silent-firmware fallbacks—never hardcode single-model workarounds.

@@ -110,10 +110,14 @@ object M832Protocol {
         val contrast: Float = 1.0f,
         val threshold: Int = 128,
         val invert: Boolean = false,
-        val mirrorHorizontal: Boolean = false
+        val mirrorHorizontal: Boolean = false,
+        val whiteClip: Int = 255
     ) {
         val isLumaIdentity: Boolean
-            get() = brightness == 0 && contrast == 1.0f && !invert
+            get() = brightness == 0 && contrast == 1.0f && !invert && whiteClip >= 255
+
+        val isRemoveBackgroundEnabled: Boolean
+            get() = whiteClip < 255
     }
 
     data class PrinterHardwareStatus(
@@ -125,11 +129,13 @@ object M832Protocol {
     )
 
     fun adjustLuma(rawLuma: Int, adj: ImageAdjustments): Int {
-        if (adj.isLumaIdentity) return rawLuma.coerceIn(0, 255)
-        val v = ((rawLuma - 128f) * adj.contrast + 128f + adj.brightness.toFloat())
+        val clamped = rawLuma.coerceIn(0, 255)
+        if (adj.isLumaIdentity) return clamped
+        val toned = ((clamped - 128f) * adj.contrast + 128f + adj.brightness.toFloat())
             .roundToInt()
             .coerceIn(0, 255)
-        return if (adj.invert) 255 - v else v
+        val clipped = if (adj.whiteClip < 255 && toned >= adj.whiteClip) 255 else toned
+        return if (adj.invert) 255 - clipped else clipped
     }
 
     fun mirrorLumaRow(row: IntArray, width: Int) {
