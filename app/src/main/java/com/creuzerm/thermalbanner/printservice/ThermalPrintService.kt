@@ -19,6 +19,7 @@ import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
 import com.creuzerm.thermalbanner.bluetooth.TransportMode
 import com.creuzerm.thermalbanner.data.CustomMediaPreset
 import com.creuzerm.thermalbanner.data.DriverSettings
+import com.creuzerm.thermalbanner.data.PrintMediaCache
 import com.creuzerm.thermalbanner.data.PrinterPrefs
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
@@ -31,7 +32,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
@@ -183,7 +183,11 @@ class ThermalPrintService : PrintService() {
         serviceScope.launch {
             val tempPdf = try {
                 withContext(Dispatchers.IO) {
-                    val file = File.createTempFile("thermal_print_", ".pdf", cacheDir)
+                    val file = PrintMediaCache.createStagedFile(
+                        cacheDir,
+                        prefix = "thermal_print_",
+                        suffix = ".pdf"
+                    )
                     dataFd.use { pfd ->
                         FileInputStream(pfd.fileDescriptor).use { input ->
                             FileOutputStream(file).use { output ->
@@ -191,6 +195,13 @@ class ThermalPrintService : PrintService() {
                             }
                         }
                     }
+                    PrintMediaCache.pruneCache(
+                        cacheDir,
+                        protectedPaths = setOfNotNull(
+                            file.absolutePath,
+                            ThermalPrintJobBridge.stagedJob.value?.pdfFile?.absolutePath
+                        )
+                    )
                     file
                 }
             } catch (t: Throwable) {

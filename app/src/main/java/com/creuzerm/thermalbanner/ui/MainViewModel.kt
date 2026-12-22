@@ -18,6 +18,7 @@ import com.creuzerm.thermalbanner.data.DriverSettings
 import com.creuzerm.thermalbanner.data.PrintHistoryEntry
 import com.creuzerm.thermalbanner.data.PrintHistoryStore
 import com.creuzerm.thermalbanner.data.PrintJobKind
+import com.creuzerm.thermalbanner.data.PrintMediaCache
 import com.creuzerm.thermalbanner.data.PrinterPrefs
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.icons.BannerIconSlot
@@ -59,6 +60,7 @@ import com.creuzerm.thermalbanner.render.TextBannerSource
 import com.creuzerm.thermalbanner.render.TextNoteAlignment
 import com.creuzerm.thermalbanner.render.TextNoteLayoutHelper
 import com.creuzerm.thermalbanner.render.TextPrintMode
+import com.creuzerm.thermalbanner.render.buildBannerPrintUnits
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
@@ -80,6 +82,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.io.FileNotFoundException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -206,6 +210,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var printJob: Job? = null
     private var textPreviewJob: Job? = null
     private var mediaPreviewJob: Job? = null
+    private var mediaCacheJob: Job? = null
     private var labelMakerPreviewJob: Job? = null
     private var lastAppliedStagedJobId: String? = null
     @Volatile
@@ -866,6 +871,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         lastAppliedStagedJobId = staged.jobId
+        mediaCacheJob?.cancel()
         ThermalPrintJobBridge.dismissHandoffNotification(getApplication())
 
         // Activate target printer matched by profile ID, MAC address, or USB device ID.
@@ -1009,9 +1015,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scheduleMediaPreview()
     }
 
-    fun setMediaUri(uri: Uri, mimeType: String?, displayName: String) {
+    fun setMediaUri(uri: Uri, mimeType: String?, displayName: String, cacheLocally: Boolean = false) {
+        mediaCacheJob?.cancel()
         val isPdf = mimeType?.contains("pdf", ignoreCase = true) == true ||
-            uri.toString().endsWith(".pdf", ignoreCase = true)
+            uri.toString().endsWith(".pdf", ignoreCase = true) ||
+            displayName.endsWith(".pdf", ignoreCase = true)
         _uiState.update { state ->
             val resetCrop = if (state.mediaState.printMode == M832Protocol.MediaCategory.LABEL) {
                 state.settings.cropMode
@@ -1028,12 +1036,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     verticalTiles = 1,
                     printAllTiles = true,
                     tileIndex = 0,
+                    copies = 1,
                     previewPageIndex = 0,
                     error = null
                 )
             )
         }
-        scheduleMediaPreview()
+        if (cacheLocally && uri.scheme != "file") {
+            mediaCacheJob = viewModelScope.launch {
+                val cachedFile = withContext(Dispatchers.IO) {
+                    PrintMediaCache.copyUriToCache(
+                        context = getApplication(),
+                        uri = uri,
+                        isPdf = isPdf,
+                        displayName = displayName,
+                        mimeType = mimeType,
+                        protectedPaths = setOfNotNull(ThermalPrintJobBridge.stagedJob.value?.pdfFile?.absolutePath)
+                    )
+                }
+                if (cachedFile != null && _uiState.value.mediaState.uri == uri) {
+                    _uiState.update { state ->
+                        state.copy(mediaState = state.mediaState.copy(uri = Uri.fromFile(cachedFile)))
+                    }
+                }
+                scheduleMediaPreview()
+            }
+        } else {
+            scheduleMediaPreview()
+        }
     }
 
     fun setPrintMode(mode: M832Protocol.MediaCategory) {
@@ -1264,7 +1294,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     rawBmp.recycle()
                                 }
                             } else rawBmp
-                            val est = driver.estimateJobBytes(
+                            val perCopyEst = driver.estimateJobBytes(
                                 widthDots = source.widthDots,
                                 totalHeightDots = source.totalHeightDots,
                                 blockMode = settings.effectiveBlockMode,
@@ -1272,6 +1302,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 tearFeedUnits = settings.effectiveTearFeedUnits,
                                 autoCutMode = settings.effectiveAutoCutMode
                             ) * if (media.printAllTiles) media.verticalTiles else 1
+                            val est = perCopyEst * media.copies.coerceAtLeast(1)
                             val pages = (source as? PdfBannerSource)?.pageCount ?: 1
                             Triple(finalBmp, source.lengthFeet, Pair(est, pages))
                         } finally {
@@ -1352,6 +1383,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ): BandSource {
         val resolver = getApplication<Application>().contentResolver
         val uri = media.uri ?: throw IllegalStateException("No file selected")
+        if (uri.scheme == "file") {
+            val path = uri.path
+            if (path == null || !File(path).exists()) {
+                throw FileNotFoundException("Cached document is no longer available — please share or pick the file again.")
+            }
+        }
         return if (media.isPdf) {
             val pfd: ParcelFileDescriptor = resolver.openFileDescriptor(uri, "r")
                 ?: throw IllegalStateException("Cannot open PDF file descriptor")
@@ -1394,6 +1431,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ): PagedSource {
         val resolver = getApplication<Application>().contentResolver
         val uri = media.uri ?: throw IllegalStateException("No file selected")
+        if (uri.scheme == "file") {
+            val path = uri.path
+            if (path == null || !File(path).exists()) {
+                throw FileNotFoundException("Cached document is no longer available — please share or pick the file again.")
+            }
+        }
         val isLabel = geom.category == M832Protocol.MediaCategory.LABEL
         val alignment = if (isLabel) settings.effectiveLabelAlignment else M832Protocol.LabelAlignment.NATIVE_AUTO
         val offsetMm = if (isLabel) settings.effectiveLabelHorizontalOffsetMm else 0f
@@ -1542,15 +1585,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (media.printMode == M832Protocol.MediaCategory.BANNER) {
             val dpi = settings.effectiveDpi
             val widthDots = settings.effectiveRollWidthDots
+            val copies = media.copies.coerceIn(1, 50)
+            val copySummary = if (copies > 1) " × $copies" else ""
             recordHistory(
                 title = "Banner: ${media.displayName}",
-                summary = "${String.format(Locale.US, "%.2f ft", media.lengthFeet)} • ${settings.activePrinter?.name ?: "Printer"}",
+                summary = "${String.format(Locale.US, "%.2f ft", media.lengthFeet)}$copySummary • ${settings.activePrinter?.name ?: "Printer"}",
                 kind = PrintJobKind.MEDIA_JOB,
                 payloadJson = JSONObject().apply {
                     put("uri", media.uri.toString())
                     put("isPdf", media.isPdf)
                     put("name", media.displayName)
                     put("mode", media.printMode.name)
+                    put("copies", copies)
                 }.toString()
             )
             val linkedJobId = state.stagedPrintJob?.jobId
@@ -1569,6 +1615,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 jobLabel = jobLabel,
                 adjustments = media.adjustments,
                 tileIndices = tileIndices,
+                copies = copies,
                 linkedStagedJobId = linkedJobId
             ) { tile ->
                 openBannerMediaSource(media, widthDots, tile, dpi)
@@ -1596,6 +1643,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     put("mode", media.printMode.name)
                     put("profile", media.selectedProfile.name)
                     put("profileId", media.selectedProfileId ?: "")
+                    put("copies", media.copies)
                 }.toString()
             )
             launchPagedPrintJob(
@@ -1670,6 +1718,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val prof = runCatching { M832Protocol.PaperProfile.valueOf(obj.optString("profile")) }
                     .getOrDefault(M832Protocol.PaperProfile.LABEL_4X6)
                 val profId = obj.optString("profileId", "").takeIf { it.isNotBlank() }
+                val copies = obj.optInt("copies", 1).coerceIn(1, 50)
                 _uiState.update { st ->
                     st.copy(
                         mediaState = st.mediaState.copy(
@@ -1678,10 +1727,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             displayName = name,
                             printMode = mode,
                             selectedProfile = prof,
-                            selectedProfileId = profId
+                            selectedProfileId = profId,
+                            copies = copies,
+                            error = null
                         )
                     )
                 }
+                scheduleMediaPreview()
                 printMediaBanner()
             }
         }
@@ -1801,6 +1853,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         jobLabel: String,
         adjustments: M832Protocol.ImageAdjustments,
         tileIndices: List<Int>,
+        copies: Int = 1,
         linkedStagedJobId: String? = null,
         createSource: suspend (tileIndex: Int) -> BandSource
     ) {
@@ -1816,13 +1869,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(printStatus = PrintStatus(isPrinting = true, message = "Preparing $jobLabel..."))
             }
             try {
-                val totalTiles = tileIndices.size
+                val units = buildBannerPrintUnits(tileIndices, copies)
+                val totalUnits = units.size
                 val cooldownLines = profile.cooldownEveryFeet * 12 * profile.dpi
-                for ((idx, tile) in tileIndices.withIndex()) {
+                for ((idx, unit) in units.withIndex()) {
                     var source: BandSource? = null
                     try {
-                        source = withContext(Dispatchers.IO) { createSource(tile) }
-                        val stripLabel = if (totalTiles > 1) "$jobLabel (Strip ${idx + 1}/$totalTiles)" else jobLabel
+                        source = withContext(Dispatchers.IO) { createSource(unit.tileIndex) }
+                        val stripLabel = buildString {
+                            append(jobLabel)
+                            when {
+                                unit.totalCopies > 1 && unit.totalStripsPerCopy > 1 ->
+                                    append(" (Copy ${unit.copyIndex + 1}/${unit.totalCopies}, Strip ${unit.stripPosition + 1}/${unit.totalStripsPerCopy})")
+                                unit.totalCopies > 1 ->
+                                    append(" (Copy ${unit.copyIndex + 1}/${unit.totalCopies})")
+                                unit.totalStripsPerCopy > 1 ->
+                                    append(" (Strip ${unit.stripPosition + 1}/${unit.totalStripsPerCopy})")
+                            }
+                        }
                         val totalBytes = driver.estimateJobBytes(
                             widthDots = source.widthDots,
                             totalHeightDots = source.totalHeightDots,
@@ -1847,7 +1911,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 ),
                                 onProgress = if (linkedStagedJobId != null) {
                                     { stripFrac ->
-                                        val overall = ((idx + stripFrac) / totalTiles.toFloat()).coerceIn(0f, 1f)
+                                        val overall = ((idx + stripFrac) / totalUnits.toFloat()).coerceIn(0f, 1f)
                                         ThermalPrintJobBridge.updateProgress(overall)
                                     }
                                 } else null

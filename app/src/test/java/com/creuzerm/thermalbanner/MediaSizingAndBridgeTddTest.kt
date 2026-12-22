@@ -7,6 +7,7 @@ import com.creuzerm.thermalbanner.render.NormalizedCrop
 import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PixelCropRect
 import com.creuzerm.thermalbanner.render.TextPassStyle
+import com.creuzerm.thermalbanner.render.buildBannerPrintUnits
 import com.creuzerm.thermalbanner.render.buildBannerTextPasses
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
@@ -212,5 +213,37 @@ class MediaSizingAndBridgeTddTest {
         assertEquals(0f, styleTrackingBonus(BannerTextStyle.SOLID), 0.001f)
         assertTrue(styleTrackingBonus(BannerTextStyle.OUTLINE) > 0f)
         assertTrue(styleTrackingBonus(BannerTextStyle.DOUBLE_OUTLINE) > styleTrackingBonus(BannerTextStyle.OUTLINE))
+    }
+
+    @Test
+    fun buildBannerPrintUnits_repeatsStripsAcrossCopiesInOrder() {
+        val single = buildBannerPrintUnits(tileIndices = listOf(0), copies = 1)
+        assertEquals(1, single.size)
+        assertEquals(0, single[0].copyIndex)
+        assertEquals(1, single[0].totalCopies)
+        assertEquals(0, single[0].tileIndex)
+        assertEquals(0, single[0].stripPosition)
+        assertEquals(1, single[0].totalStripsPerCopy)
+
+        val multiCopy = buildBannerPrintUnits(tileIndices = listOf(0), copies = 3)
+        assertEquals(listOf(0, 1, 2), multiCopy.map { it.copyIndex })
+        assertEquals(listOf(0, 0, 0), multiCopy.map { it.tileIndex })
+        assertTrue(multiCopy.all { it.totalCopies == 3 && it.totalStripsPerCopy == 1 })
+
+        val tiledMultiCopy = buildBannerPrintUnits(tileIndices = listOf(0, 1), copies = 2)
+        assertEquals(4, tiledMultiCopy.size)
+        assertEquals(listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), tiledMultiCopy.map { it.copyIndex to it.tileIndex })
+        assertEquals(listOf(0, 1, 0, 1), tiledMultiCopy.map { it.stripPosition })
+        assertTrue(tiledMultiCopy.all { it.totalCopies == 2 && it.totalStripsPerCopy == 2 })
+
+        val clampedLow = buildBannerPrintUnits(tileIndices = emptyList(), copies = 0)
+        assertEquals(1, clampedLow.size)
+        assertEquals(0, clampedLow[0].tileIndex)
+        assertEquals(1, clampedLow[0].totalCopies)
+
+        val clampedHigh = buildBannerPrintUnits(tileIndices = listOf(2), copies = 999)
+        assertEquals(50, clampedHigh.size)
+        assertEquals(49, clampedHigh.last().copyIndex)
+        assertEquals(50, clampedHigh.last().totalCopies)
     }
 }

@@ -35,10 +35,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            val persisted = runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            handleIncomingUri(uri, contentResolver.getType(uri) ?: "image/*")
+                true
+            }.getOrDefault(false)
+            handleIncomingUri(uri, contentResolver.getType(uri) ?: "image/*", cacheLocally = !persisted)
         }
     }
 
@@ -46,10 +47,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            val persisted = runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            handleIncomingUri(uri, "application/pdf")
+                true
+            }.getOrDefault(false)
+            handleIncomingUri(uri, "application/pdf", cacheLocally = !persisted)
         }
     }
 
@@ -183,15 +185,15 @@ class MainActivity : ComponentActivity() {
         }
         if (uri != null) {
             val mime = intent.type ?: contentResolver.getType(uri)
-            handleIncomingUri(uri, mime)
+            handleIncomingUri(uri, mime, cacheLocally = true)
             return 1
         }
         return null
     }
 
-    private fun handleIncomingUri(uri: Uri, mimeType: String?) {
+    private fun handleIncomingUri(uri: Uri, mimeType: String?, cacheLocally: Boolean = false) {
         val name = queryDisplayName(uri) ?: uri.lastPathSegment ?: "Selected File"
-        viewModel.setMediaUri(uri, mimeType, name)
+        viewModel.setMediaUri(uri, mimeType, name, cacheLocally = cacheLocally)
     }
 
     private fun queryDisplayName(uri: Uri): String? {

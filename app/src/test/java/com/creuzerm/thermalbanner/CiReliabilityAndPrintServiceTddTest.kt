@@ -4,6 +4,7 @@ import com.creuzerm.thermalbanner.data.CustomMediaPreset
 import com.creuzerm.thermalbanner.data.PrintHistoryEntry
 import com.creuzerm.thermalbanner.data.PrintHistoryStore
 import com.creuzerm.thermalbanner.data.PrintJobKind
+import com.creuzerm.thermalbanner.data.PrintMediaCache
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.printservice.ThermalPrintService
 import com.creuzerm.thermalbanner.protocol.CatBleProtocolDriver
@@ -22,6 +23,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.nio.file.Files
 
 class CiReliabilityAndPrintServiceTddTest {
 
@@ -224,5 +226,83 @@ class CiReliabilityAndPrintServiceTddTest {
 
         assertTrue(PrintHistoryStore.entriesFromJson(null).isEmpty())
         assertTrue(PrintHistoryStore.entriesFromJson("not-json").isEmpty())
+    }
+
+    @Test
+    fun printMediaCache_createsFilesAndPrunesOldestWhileProtectingActivePaths() {
+        val tempRoot = Files.createTempDirectory("print_media_cache_count_").toFile()
+        try {
+            val f1 = PrintMediaCache.createStagedFile(tempRoot, prefix = "job_", suffix = ".pdf")
+            f1.writeBytes(ByteArray(128))
+            f1.setLastModified(1_000L)
+
+            val f2 = PrintMediaCache.createStagedFile(tempRoot, prefix = "job_", suffix = ".pdf")
+            f2.writeBytes(ByteArray(128))
+            f2.setLastModified(2_000L)
+
+            val f3 = PrintMediaCache.createStagedFile(tempRoot, prefix = "job_", suffix = ".pdf")
+            f3.writeBytes(ByteArray(128))
+            f3.setLastModified(3_000L)
+
+            val f4 = PrintMediaCache.createStagedFile(tempRoot, prefix = "job_", suffix = ".pdf")
+            f4.writeBytes(ByteArray(128))
+            f4.setLastModified(4_000L)
+
+            val deleted = PrintMediaCache.pruneCache(
+                baseCacheDir = tempRoot,
+                maxFiles = 2,
+                maxTotalBytes = 1024L * 1024L,
+                protectedPaths = setOf(f1.absolutePath)
+            )
+            assertEquals(1, deleted)
+            assertTrue("Protected oldest file must remain", f1.exists())
+            assertFalse("Unprotected file past maxFiles=2 should be pruned", f2.exists())
+            assertTrue("Second newest file within maxFiles=2 should remain", f3.exists())
+            assertTrue("Newest file must remain", f4.exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun printMediaCache_enforcesByteBudgetWhileKeepingNewestAndProtected() {
+        val tempRoot = Files.createTempDirectory("print_media_cache_bytes_").toFile()
+        try {
+            val oldProtected = PrintMediaCache.createStagedFile(tempRoot, prefix = "prot_", suffix = ".pdf")
+            oldProtected.writeBytes(ByteArray(400))
+            oldProtected.setLastModified(1_000L)
+
+            val older = PrintMediaCache.createStagedFile(tempRoot, prefix = "old_", suffix = ".pdf")
+            older.writeBytes(ByteArray(600))
+            older.setLastModified(2_000L)
+
+            val newest = PrintMediaCache.createStagedFile(tempRoot, prefix = "new_", suffix = ".pdf")
+            newest.writeBytes(ByteArray(700))
+            newest.setLastModified(3_000L)
+
+            val deleted = PrintMediaCache.pruneCache(
+                baseCacheDir = tempRoot,
+                maxFiles = 10,
+                maxTotalBytes = 1_000L,
+                protectedPaths = setOf(oldProtected.absolutePath)
+            )
+            assertEquals(1, deleted)
+            assertTrue("Newest file must always be kept", newest.exists())
+            assertFalse("Older file exceeding byte budget must be pruned", older.exists())
+            assertTrue("Protected file must always be kept", oldProtected.exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun printMediaCache_resolveExtensionInfersPdfAndImageFormats() {
+        assertEquals(".pdf", PrintMediaCache.resolveExtension(isPdf = true, displayName = "photo.jpg", mimeType = "image/jpeg"))
+        assertEquals(".png", PrintMediaCache.resolveExtension(isPdf = false, displayName = "scan.png", mimeType = null))
+        assertEquals(".jpg", PrintMediaCache.resolveExtension(isPdf = false, displayName = "VID_123", mimeType = "image/jpeg"))
+        assertEquals(".webp", PrintMediaCache.resolveExtension(isPdf = false, displayName = "sticker.WEBP", mimeType = null))
+        assertEquals(".gif", PrintMediaCache.resolveExtension(isPdf = false, displayName = null, mimeType = "image/gif"))
+        assertEquals(".bmp", PrintMediaCache.resolveExtension(isPdf = false, displayName = "raw.bmp", mimeType = null))
+        assertEquals(".img", PrintMediaCache.resolveExtension(isPdf = false, displayName = "unknown", mimeType = "application/octet-stream"))
     }
 }

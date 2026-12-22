@@ -172,6 +172,42 @@ fun computeTileIndices(
     }
 }
 
+data class BannerPrintUnit(
+    val copyIndex: Int,
+    val totalCopies: Int,
+    val tileIndex: Int,
+    val stripPosition: Int,
+    val totalStripsPerCopy: Int
+)
+
+/**
+ * Expands multi-strip banner tiles across requested [copies] in copy-major order.
+ */
+fun buildBannerPrintUnits(
+    tileIndices: List<Int>,
+    copies: Int = 1,
+    maxCopies: Int = 50
+): List<BannerPrintUnit> {
+    val safeCopies = copies.coerceIn(1, maxCopies.coerceAtLeast(1))
+    val safeTiles = tileIndices.ifEmpty { listOf(0) }
+    val stripsPerCopy = safeTiles.size
+    return buildList(safeCopies * stripsPerCopy) {
+        for (copyIdx in 0 until safeCopies) {
+            for ((stripPos, tileIdx) in safeTiles.withIndex()) {
+                add(
+                    BannerPrintUnit(
+                        copyIndex = copyIdx,
+                        totalCopies = safeCopies,
+                        tileIndex = tileIdx,
+                        stripPosition = stripPos,
+                        totalStripsPerCopy = stripsPerCopy
+                    )
+                )
+            }
+        }
+    }
+}
+
 /**
  * Computes destination bounds inside a target rectangle using Fit Inside or Fill & Crop
  * semantics and a uniform zoom scale factor around the destination center.

@@ -93,7 +93,7 @@ To keep product requirements independent of specific printer models and wire enc
 
 ### 4.1 Primary — System `PrintService` & 3rd-Party App Handoff
 - **`ThermalPrintService`:** Concurrently publishes all saved and detected Bluetooth/USB printers to Android's native Print framework, keeping `STD_LETTER` (`8.5" × 11"`) as default `MediaSize` alongside `STD_PHOTO_4X6`, `STD_SQUARE`, and selectable Banner (`0.25–32 ft`), Fan-Fold, Label, and Custom Preset media sizes.
-- **Reliable Job Staging:** Extracts `ParcelFileDescriptor` and `PrintJobInfo` on the main thread, buffers PDFs on `Dispatchers.IO`, stages via `ThermalPrintJobBridge`, and pairs `singleTop` `MainActivity` launch with a high-priority notification fallback.
+- **Reliable Job Staging:** Extracts `ParcelFileDescriptor` and `PrintJobInfo` on the main thread, buffers PDFs on `Dispatchers.IO`, stages via `ThermalPrintJobBridge`, and pairs `singleTop` `MainActivity` launch with a high-priority notification fallback. Staged Android Print PDFs and transient shared media are retained in a bounded local cache (`PrintMediaCache`) across completion/cancellation for immediate repeat printing, tweaks, retries, and Print History reprints, with multi-copy support across Banner Roll, Fan-Fold, and Label modes.
 - **Share Sheet (`ACTION_SEND`):** Accepts `image/*`, `application/pdf`, and `text/plain` directly from third-party apps without pre-cropping, routing shared text into the user's remembered **Banner (Rotated)** or **Note / Scroll** default mode (and updating that default when switched on a shared item).
 
 ### 4.2 Printer Setup, Easy/Advanced Modes & Fleet Management

@@ -52,12 +52,6 @@ object ThermalPrintJobBridge {
                 }
             }
         }
-        _stagedJob.value?.pdfFile?.let { oldFile ->
-            if (oldFile.absolutePath != pdfFile.absolutePath) {
-                runCatching { oldFile.delete() }
-            }
-        }
-
         activePrintJob = printJob
         _stagedJob.value = StagedPrintJob(
             jobId = printJob.id.toString(),
@@ -99,7 +93,6 @@ object ThermalPrintJobBridge {
             }
         }
         context?.let(::dismissHandoffNotification)
-        staged?.pdfFile?.let { runCatching { it.delete() } }
     }
 
     fun cancelCurrentJob(reason: String? = null, context: Context? = null) {
@@ -119,7 +112,6 @@ object ThermalPrintJobBridge {
             }
         }
         context?.let(::dismissHandoffNotification)
-        staged?.pdfFile?.let { runCatching { it.delete() } }
     }
 
     fun onServiceCancelled(printJob: PrintJob, context: Context? = null) {
@@ -128,7 +120,6 @@ object ThermalPrintJobBridge {
             activePrintJob = null
             _stagedJob.value = null
             context?.let(::dismissHandoffNotification)
-            staged?.pdfFile?.let { runCatching { it.delete() } }
         }
     }
 

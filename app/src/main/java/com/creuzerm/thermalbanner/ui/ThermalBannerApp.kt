@@ -1141,11 +1141,13 @@ private fun MediaBannerTab(
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(media.displayName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val dimLine = if (media.printMode == M832Protocol.MediaCategory.BANNER) {
+                        val copyText = if (media.copies > 1) " × ${media.copies}" else ""
                         String.format(
                             Locale.US,
-                            "%.1f\" × %.2f ft • %d page(s) • %s",
+                            "%.1f\" × %.2f ft%s • %d page(s) • %s",
                             media.widthInches,
                             media.lengthFeet,
+                            copyText,
                             media.pageCount.coerceAtLeast(1),
                             MainViewModel.formatBytes(media.estimatedBytes)
                         )
@@ -1362,24 +1364,6 @@ private fun MediaBannerTab(
                         )
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Copies", style = MaterialTheme.typography.titleSmall)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { onUpdateMedia { it.copy(copies = (it.copies - 1).coerceAtLeast(1)) } },
-                            enabled = media.copies > 1
-                        ) { Icon(Icons.Rounded.Remove, "Fewer Copies") }
-                        Text("${media.copies}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
-                        IconButton(
-                            onClick = { onUpdateMedia { it.copy(copies = (it.copies + 1).coerceAtMost(50)) } }
-                        ) { Icon(Icons.Rounded.Add, "More Copies") }
-                    }
-                }
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1492,6 +1476,24 @@ private fun MediaBannerTab(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Copies", style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { onUpdateMedia { it.copy(copies = (it.copies - 1).coerceAtLeast(1)) } },
+                        enabled = media.copies > 1
+                    ) { Icon(Icons.Rounded.Remove, "Fewer Copies") }
+                    Text("${media.copies}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                    IconButton(
+                        onClick = { onUpdateMedia { it.copy(copies = (it.copies + 1).coerceAtMost(50)) } }
+                    ) { Icon(Icons.Rounded.Add, "More Copies") }
+                }
+            }
+
             // Pre-dither tone sliders
             Column {
                 Text(
@@ -1540,13 +1542,19 @@ private fun MediaBannerTab(
                 }
             } else {
                 val printBtnLabel = when (media.printMode) {
-                    M832Protocol.MediaCategory.BANNER -> when {
-                        media.verticalTiles > 1 && media.printAllTiles ->
-                            "Print Poster (${media.verticalTiles} strips • ${String.format(Locale.US, "%.2f ft", media.lengthFeet)})"
-                        media.verticalTiles > 1 ->
-                            "Print Strip ${media.tileIndex + 1}/${media.verticalTiles} (${String.format(Locale.US, "%.2f ft", media.lengthFeet)})"
-                        else ->
-                            "Print Banner (${String.format(Locale.US, "%.2f ft", media.lengthFeet)})"
+                    M832Protocol.MediaCategory.BANNER -> {
+                        val lenText = String.format(Locale.US, "%.2f ft", media.lengthFeet)
+                        val copySuffix = if (media.copies > 1) " × ${media.copies}" else ""
+                        when {
+                            media.verticalTiles > 1 && media.printAllTiles ->
+                                "Print Poster (${media.verticalTiles} strips • $lenText)$copySuffix"
+                            media.verticalTiles > 1 ->
+                                "Print Strip ${media.tileIndex + 1}/${media.verticalTiles} ($lenText)$copySuffix"
+                            media.copies > 1 ->
+                                "Print ${media.copies} Banners ($lenText each)"
+                            else ->
+                                "Print Banner ($lenText)"
+                        }
                     }
                     M832Protocol.MediaCategory.FANFOLD ->
                         "Print ${media.pageCount.coerceAtLeast(1) * media.copies} Fan-Fold Sheet(s)"
