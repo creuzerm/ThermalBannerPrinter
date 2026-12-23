@@ -126,11 +126,11 @@ class PrintSurvivesClosingAppTest {
         }
     }
 
-    private fun savePrinter(keepConnected: Boolean, pacingDelayMs: Long = 40L) {
+    private fun savePrinter(keepConnected: Boolean, pacingDelayMs: Long = 40L, drainSec: Int = 0) {
         val printer = SavedPrinterProfile(
             id = "p1", name = "Test printer", protocolFamily = ProtocolFamily.ESC_POS_RASTER,
             transportMode = TransportMode.CLASSIC_SPP, bluetoothMac = mac,
-            disconnectTimeoutSec = 0, autoDynamicDrain = false,
+            disconnectTimeoutSec = drainSec, autoDynamicDrain = false,
             keepConnected = keepConnected, pacingDelayMs = pacingDelayMs
         )
         PrinterPrefs(app).save(DriverSettings(savedPrinters = listOf(printer), activePrinterId = "p1"))
@@ -222,5 +222,32 @@ class PrintSurvivesClosingAppTest {
         val sofar = bytesPrinted
         second.vm.printCalibrationStrip()
         waitFor("the next print to work as usual") { bytesPrinted > sofar }
+    }
+
+    private fun printStripThenCloseAtOnce(): Screen {
+        savePrinter(keepConnected = true, drainSec = 5)
+        val screen = Screen()
+        startPrintAndWaitForPaper(screen)
+        waitFor("the strip to be sent") { screen.status.message.endsWith("complete") }
+        screen.close()
+        assertEquals("the printer is still printing what it holds", 1, FakePrinterSocket.openLinks)
+        return screen
+    }
+
+    @Test
+    fun closingTheApp_rightAfterAPrintIsSent_waitsForThePrinterToFinish() {
+        printStripThenCloseAtOnce()
+        waitFor("the printer to be let go afterwards") { FakePrinterSocket.openLinks == 0 }
+    }
+
+    @Test
+    fun reopeningTheApp_whileThePrinterFinishes_keepsTheLinkAndCanPrintAgain() {
+        printStripThenCloseAtOnce()
+        val before = bytesPrinted
+        val second = Screen()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, FakePrinterSocket.openLinks)
+        second.vm.printCalibrationStrip()
+        waitFor("the next print") { bytesPrinted > before }
     }
 }

@@ -5,7 +5,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 **Using this file**
 - To claim an item, set **Owner** to `claude`, `antigravity`, or a person, add the branch, and push that change before starting.
 - When done, delete the row, add a line under **Done**, and update the matching PRD status in the same change.
-- New items take the next unused number. Never reuse one. **Next ID: T-32**
+- New items take the next unused number. Never reuse one. **Next ID: T-31**
 - This repository is public: no passwords, MAC addresses, or personal details here.
 
 ## Needs the owner
@@ -42,7 +42,6 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | **T-8** | An unsaved USB printer with an unknown name gets a different default protocol in `ThermalPrintService` than in the app. Share one detection function. | PRINT-1, ENG-2 | — |
 | **T-17** | Apply cooldown pauses to sheets and labels, or say in the help that they are banner-only. | ENG-9 | — |
 | **T-26** | A failed icon import shows nothing: `iconStatusMessage` is set but no screen displays it. Show it, in plain words in Easy Mode. | UX-1 | — |
-| **T-31** | With "keep connected" on, closing the app just after a print is sent drops the link at once, which can cut off what the printer still holds. Wait for the drain time first. Start: `PrintExecutionHost.onScreenClosed`. | ENG-4 | — |
 | **T-19** | History records a job before checking that it can start, so prints that never ran are listed. | HIST-1 | — |
 
 ## Maintenance
@@ -59,4 +58,4 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 - 2026-12-23 (`claude`): Reviewed the PRD against v2.5.0, added statuses and acceptance criteria, created this list, and set up shared agent instructions.
 - 2026-12-23 (`claude`): Easy / Advanced Mode, plain-language help with a word list, and decluttered tabs (was T-10, T-12, T-24, T-25). Added Robolectric and Compose screen tests, a coverage report, and screen pictures in CI. Bugs found and fixed: Print did nothing visible when Bluetooth was off or not allowed; cropped pictures and PDFs could print the cropped-away part in the margins; no label size was highlighted on small printers. Verified on a real foldable Android device and thermal printer. Follow-up review fixes: repeatable status banner dismissal, hiding empty `More options` on small printers without media, Bluetooth permission/off feedback plus active-session disconnect in Easy Mode, zoomed-out PDF banner crop clipping, and `TemporaryFolder` cleanup in tests.
 - 2026-12-23 (`claude`): Wi-Fi passwords are no longer stored in print history, ones already stored are erased, and history stays out of backups (was T-5). Reprinting a Wi-Fi label asks for the password. Not yet tried on a real device.
-- 2026-12-23 (`claude`): Prints now carry on after the app's screen is closed (was T-2). The print, its status, its log, and the printer connections moved from the screen to `PrintExecutionHost`, so reopening the app shows the running print and can cancel it. The wake lock is renewed while the print moves instead of ending after 25 minutes. Also fixed: feeding paper left the "Printing" notification up, and stopping a print the moment it started could crash the app. Tested with a simulated Bluetooth printer only, **not on a real device or printer**.
+- 2026-12-23 (`claude`): Prints now carry on after the app's screen is closed (was T-2). The print, its status, its log, and the printer connections moved from the screen to `PrintExecutionHost`, so reopening the app shows the running print and can cancel it. The wake lock is renewed while the print moves instead of ending after 25 minutes. With "keep connected" on, closing the app right after a print now waits for the printer to finish before dropping the link. Also fixed: feeding paper left the "Printing" notification up, and stopping a print the moment it started could crash the app. Tested with a simulated Bluetooth printer only, **not on a real device or printer**.

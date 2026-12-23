@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -55,6 +57,7 @@ class PrintExecutionHost private constructor(private val app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val current = AtomicReference<PrintRun?>(null)
     private val openScreens = AtomicInteger(0)
+    private var screenReopened: CompletableDeferred<Unit>? = null
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private val _status = MutableStateFlow(PrintStatus())
@@ -68,12 +71,32 @@ class PrintExecutionHost private constructor(private val app: Application) {
 
     fun onScreenOpened() {
         openScreens.incrementAndGet()
+        screenReopened?.complete(Unit)
     }
 
     fun onScreenClosed() {
         if (openScreens.decrementAndGet() == 0 && !isPrinting) {
-            transport.disconnectAll()
             _status.value = PrintStatus()
+            if (transport.heldDrainRemainingMs() > 0L) letPrinterFinish() else transport.disconnectAll()
+        }
+    }
+
+    /** Dropping a kept-open link would cut off what the printer still holds, so wait for that first. */
+    private fun letPrinterFinish() {
+        val reopened = CompletableDeferred<Unit>().also { screenReopened = it }
+        launchPrint { run ->
+            try {
+                while (!hasOpenScreen) {
+                    val remainingMs = transport.heldDrainRemainingMs()
+                    if (remainingMs <= 0L) break
+                    run.notifyProgress("Finishing print", 0f, "Waiting for the printer to finish")
+                    withContext(Dispatchers.Default) {
+                        withTimeoutOrNull(remainingMs.coerceAtMost(KEEP_AWAKE_EVERY_MS)) { reopened.await() }
+                    }
+                }
+            } finally {
+                if (!hasOpenScreen) transport.disconnectAll()
+            }
         }
     }
 
@@ -113,6 +136,7 @@ class PrintExecutionHost private constructor(private val app: Application) {
     }
 
     companion object {
+        private const val KEEP_AWAKE_EVERY_MS = 60_000L
         private var instance: PrintExecutionHost? = null
 
         @Synchronized
