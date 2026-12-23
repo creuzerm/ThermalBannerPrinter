@@ -175,7 +175,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 | **ENG-1** | Three protocol families behind `ThermalProtocolDriver`: `1F 11 + GS v 0`, ESC/POS raster, and BLE `51 78`, with per-printer overrides. | **Shipped** |
 | **ENG-2** | Bluetooth Classic SPP, BLE GATT, and USB-C OTG. | **Shipped** (USB not hardware-verified; see section 7) |
 | **ENG-3** | Bluetooth flow control, completion probes, length-scaled drain with **Finish Now**, and optional persistent sessions. | **Shipped** |
-| **ENG-4** | **Survive leaving the app.** Printing continues with the screen off, after switching apps, and after closing the app's screen, for the full job. | **Partial** (T-2). The job belongs to the screen's ViewModel, so closing it cancels the print; the wake lock expires after 25 minutes. |
+| **ENG-4** | **Survive leaving the app.** Printing continues with the screen off, after switching apps, and after closing the app's screen, for the full job. | **Shipped**. Checked with a simulated Bluetooth printer; not yet confirmed on real hardware. Force-stopping the app still ends the print. |
 | **ENG-5** | Live progress notification with **Cancel**. | **Shipped** |
 | **ENG-6** | **Job queue.** One job prints at a time; later jobs wait visibly instead of being ignored. | **Planned** (T-3). One job runs at a time today and an extra in-app print request is ignored. |
 | **ENG-7** | Hardware status on request: battery, paper, cover, heat, and raw hex where supported. | **Shipped** |

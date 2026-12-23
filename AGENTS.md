@@ -36,6 +36,7 @@
 - Keep pure-Kotlin Auto Contrast and Remove Background white-clip math (`0%–50%` gray → pure white, clamped `whiteClip >= 128`) in `ImageToneAnalyzer` (`ImageToneAndContrastTddTest`), always extracting `ImageLumaStats` from raw unadjusted preview bitmaps before tone/1-bit rendering so Auto Contrast remains idempotent.
 
 ## Bluetooth Drain, Flow Control & Persistent Sessions
+- Run every print through `PrintExecutionHost.launchPrint`, never `viewModelScope`: closing the screen clears the ViewModel and must not end a print (`PrintSurvivesClosingAppTest`).
 - Model new transport/protocol capabilities generically on `ThermalProtocolDriver` + `SavedPrinterProfile` with safe silent-firmware fallbacks—never hardcode single-model workarounds.
 - Emit end-of-job completion probes (`GS r 1`, `0xA3`, `1F 11 11`) strictly in `ThermalBluetoothTransport` after `produceStream` finishes—never inside `streamRasterJob` / `streamPagedJob` (preserves exact `estimateJobBytes` parity and USB OTG streams).
 - When parsing incoming `51 78` RX frames (`0xAE`, `0xA3`), never require direction byte `0x00` (printers commonly send `0x01`), and always bound mid-stream flow-control pauses (`MAX_FLOW_PAUSE_MS`) to prevent BLE deadlocks.

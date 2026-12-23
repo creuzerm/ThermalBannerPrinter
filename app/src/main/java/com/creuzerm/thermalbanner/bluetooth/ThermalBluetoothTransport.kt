@@ -117,6 +117,10 @@ class ThermalBluetoothTransport(private val context: Context) {
         abstract val deviceName: String
         abstract val linkType: String
         abstract val alive: AtomicBoolean
+
+        /** When the printer should have printed all it was sent, on the [System.nanoTime] clock. */
+        @Volatile
+        var drainedAtNanos: Long = System.nanoTime()
         abstract fun close()
 
         class Spp(
@@ -260,6 +264,10 @@ class ThermalBluetoothTransport(private val context: Context) {
             disconnect(mac)
         }
     }
+
+    /** How long the printers on held links may still be printing what they were sent. */
+    fun heldDrainRemainingMs(): Long =
+        heldSessions.values.maxOfOrNull { (it.drainedAtNanos - System.nanoTime()) / 1_000_000L }?.coerceAtLeast(0L) ?: 0L
 
     private fun cancelIdleTimer(macAddress: String) {
         idleDisconnectJobs.remove(macAddress)?.cancel()
@@ -799,6 +807,7 @@ class ThermalBluetoothTransport(private val context: Context) {
             )
 
             if (keepConnected) {
+                val drainedAtNanos = System.nanoTime() + drainPlan.targetDrainSeconds * 1_000_000_000L
                 var confirmed = false
                 for (attempt in 0 until 8) {
                     currentCoroutineContext().ensureActive()
@@ -817,6 +826,8 @@ class ThermalBluetoothTransport(private val context: Context) {
                 coord.clearPauseIfNeeded()
                 detachHandlers(session)
                 if (session.alive.get()) {
+                    session.drainedAtNanos =
+                        if (confirmed || skipDrainSignal?.isCompleted == true) System.nanoTime() else drainedAtNanos
                     val holdSec = BluetoothDrainPolicy.computePersistentIdleHoldSec(idleDisconnectMinutes, drainPlan)
                     scheduleIdleDisconnect(session, holdSec)
                     val note = if (confirmed) " (printer confirmed finish)" else ""

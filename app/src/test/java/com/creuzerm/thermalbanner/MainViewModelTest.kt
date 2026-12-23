@@ -203,4 +203,11 @@ class MainViewModelTest {
         assertEquals(1, vm.uiState.value.requestedTab)
         assertTrue(vm.uiState.value.tabRedirectNonce > first)
     }
+
+    @Test
+    fun refusedFileMessage_staysOnScreenUntilDismissed() {
+        vm.reportRefusedIncomingUri(android.net.Uri.parse("file:///data/secret"))
+        vm.setSharedBannerText("Hello") // writes to the log, which must not wipe the message
+        assertTrue(vm.uiState.value.printStatus.message.startsWith("That file could not be opened"))
+    }
 }

@@ -9,7 +9,6 @@ import androidx.lifecycle.viewModelScope
 import com.creuzerm.thermalbanner.bluetooth.ActiveBtSessionInfo
 import com.creuzerm.thermalbanner.bluetooth.BluetoothDrainPolicy
 import com.creuzerm.thermalbanner.bluetooth.BtDeviceItem
-import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
 import com.creuzerm.thermalbanner.bluetooth.TransportLockManager
 import com.creuzerm.thermalbanner.bluetooth.TransportMode
 import com.creuzerm.thermalbanner.data.CropPreset
@@ -72,11 +71,8 @@ import com.creuzerm.thermalbanner.render.renderAdjustedTonePreviewBitmap
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
 import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.service.PrintExecutionHost
-import com.creuzerm.thermalbanner.service.PrintForegroundService
-import com.creuzerm.thermalbanner.usb.ThermalUsbTransport
 import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -89,8 +85,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
@@ -195,8 +189,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = PrinterPrefs(application)
     private val historyStore = PrintHistoryStore(application)
     private val iconRepo = IconPluginRepository(application)
-    val transport = ThermalBluetoothTransport(application)
-    val usbTransport = ThermalUsbTransport(application)
+    private val printHost = PrintExecutionHost.get(application)
+    val transport get() = printHost.transport
+    val usbTransport get() = printHost.usbTransport
 
     private val initialSettings = prefs.load()
     private val _uiState = MutableStateFlow(
@@ -206,13 +201,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cropPreset = CropPreset.FULL_PAGE,
                 crispBarcodeThreshold = initialSettings.crispBarcodeMode
             ),
-            history = historyStore.load()
+            history = historyStore.load(),
+            printStatus = printHost.status.value,
+            logs = printHost.logs.value
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var scanJob: Job? = null
-    private var printJob: Job? = null
     private var textPreviewJob: Job? = null
     private var mediaPreviewJob: Job? = null
     private var mediaCacheJob: Job? = null
@@ -220,13 +216,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastAppliedStagedJobId: String? = null
     @Volatile
     private var lastMediaLumaStats: ImageLumaStats? = null
-    @Volatile
-    private var activeDrainSkipSignal: CompletableDeferred<Unit>? = null
-
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     init {
-        PrintExecutionHost.onCancelRequested = { cancelPrint() }
+        printHost.onScreenOpened()
+        viewModelScope.launch { printHost.status.collect { syncFromPrintHost() } }
+        viewModelScope.launch { printHost.logs.collect { syncFromPrintHost() } }
         refreshPermissionsAndDevices()
         refreshIconPlugins()
         scheduleTextPreview()
@@ -244,8 +238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        PrintExecutionHost.onCancelRequested = null
-        transport.disconnectAll()
+        printHost.onScreenClosed()
         super.onCleared()
     }
 
@@ -310,18 +303,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scanJob?.cancel()
         if (!transport.hasScanPermission() || !transport.hasConnectPermission()) {
             appendLog("Cannot scan: Bluetooth permissions missing.")
-            _uiState.update { state ->
-                if (state.printStatus.isPrinting) state
-                else state.copy(printStatus = PrintStatus(message = "Bluetooth permission needed"))
-            }
+            updatePrintStatus { if (it.isPrinting) it else PrintStatus(message = "Bluetooth permission needed") }
             return
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Cannot scan: Bluetooth is turned off.")
-            _uiState.update { state ->
-                if (state.printStatus.isPrinting) state
-                else state.copy(printStatus = PrintStatus(message = "Bluetooth is off"))
-            }
+            updatePrintStatus { if (it.isPrinting) it else PrintStatus(message = "Bluetooth is off") }
             return
         }
         _uiState.update { it.copy(isScanning = true) }
@@ -879,7 +866,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelStagedPrintJob() {
         val current = ThermalPrintJobBridge.stagedJob.value ?: _uiState.value.stagedPrintJob
-        if (printJob?.isActive == true) {
+        if (printHost.isPrinting) {
             cancelPrint()
         }
         if (current != null) {
@@ -1638,9 +1625,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Without it the code would print but not connect anyone.
             appendLog("Wi-Fi label not printed: no password entered.")
             if (!state.printStatus.isPrinting) {
-                _uiState.update {
-                    it.copy(printStatus = PrintStatus(message = "Type the Wi-Fi password, then tap Print. The app never saves passwords."))
-                }
+                updatePrintStatus { PrintStatus(message = "Type the Wi-Fi password, then tap Print. The app never saves passwords.") }
             }
             return
         }
@@ -1913,16 +1898,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val settings = _uiState.value.settings
         val profile = resolveEffectiveProfile(settings)
         if (!ensureTransportReady(profile)) return
-        if (_uiState.value.printStatus.isPrinting) return
+        if (printHost.isPrinting) return
 
-        printJob = viewModelScope.launch {
+        printHost.launchPrint("Feeding paper (${profile.name})") { run ->
             val payload = profile.driver.buildFeedOnly(lines)
-            _uiState.update {
-                it.copy(printStatus = PrintStatus(isPrinting = true, totalBytes = payload.size.toLong(), message = "Feeding paper..."))
-            }
+            run.updateStatus { PrintStatus(isPrinting = true, totalBytes = payload.size.toLong(), message = "Feeding paper...") }
             try {
                 TransportLockManager.withDeviceLock(profile.deviceLockKey) {
                     sendStreamOverActiveTransport(
+                        run = run,
                         profile = profile,
                         totalBytes = payload.size.toLong(),
                         jobLabel = "Feed Paper",
@@ -1931,16 +1915,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         enableCompletionFence = false
                     ) { writeChunk -> writeChunk(payload) }
                 }
-                _uiState.update { it.copy(printStatus = PrintStatus(message = "Feed complete")) }
+                run.updateStatus { PrintStatus(message = "Feed complete") }
             } catch (t: Throwable) {
                 appendLog("Feed error: ${t.message}")
-                _uiState.update { it.copy(printStatus = PrintStatus(message = "Error: ${t.message}")) }
+                run.updateStatus { PrintStatus(message = "Error: ${t.message}") }
             }
         }
     }
 
     fun finishDrainNow() {
-        activeDrainSkipSignal?.complete(Unit)
+        printHost.finishDrainNow()
     }
 
     fun disconnectBluetoothPrinter(macAddress: String? = null) {
@@ -1955,10 +1939,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelPrint() {
-        printJob?.cancel()
-        PrintForegroundService.stop(getApplication())
-        appendLog("Print job cancelled by user.")
-        _uiState.update { it.copy(printStatus = PrintStatus(message = "Cancelled")) }
+        printHost.cancelPrint()
+        syncFromPrintHost()
     }
 
     private fun launchTiledBannerPrintJob(
@@ -1972,14 +1954,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val settings = _uiState.value.settings
         val profile = resolveEffectiveProfile(settings)
         if (!ensureTransportReady(profile)) return
-        if (_uiState.value.printStatus.isPrinting) return
+        if (printHost.isPrinting) return
 
         val driver = profile.driver
-        printJob = viewModelScope.launch {
-            PrintForegroundService.startOrUpdate(getApplication(), "Printing $jobLabel (${profile.name})", 0f)
-            _uiState.update {
-                it.copy(printStatus = PrintStatus(isPrinting = true, message = "Preparing $jobLabel..."))
-            }
+        printHost.launchPrint("Printing $jobLabel (${profile.name})") { run ->
+            run.updateStatus { PrintStatus(isPrinting = true, message = "Preparing $jobLabel...") }
             try {
                 val units = buildBannerPrintUnits(tileIndices, copies)
                 val totalUnits = units.size
@@ -2013,6 +1992,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         TransportLockManager.withDeviceLock(profile.deviceLockKey) {
                             sendStreamOverActiveTransport(
+                                run = run,
                                 profile = profile,
                                 totalBytes = totalBytes,
                                 jobLabel = stripLabel,
@@ -2038,9 +2018,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     cooldownSeconds = profile.cooldownSeconds,
                                     onCooldownPause = { sec ->
                                         appendLog("Thermal cooldown pause (${sec}s)...")
-                                        _uiState.update { st ->
-                                            st.copy(printStatus = st.printStatus.copy(message = "Cooling printhead (${sec}s)..."))
-                                        }
+                                        run.updateStatus { it.copy(message = "Cooling printhead (${sec}s)...") }
                                         delay(sec * 1000L)
                                     },
                                     driver = driver,
@@ -2060,16 +2038,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastAppliedStagedJobId = null
                     _uiState.update { it.copy(stagedPrintJob = null) }
                 }
-                _uiState.update {
-                    it.copy(printStatus = PrintStatus(isPrinting = false, progress = 1f, message = "$jobLabel complete"))
-                }
+                run.updateStatus { PrintStatus(isPrinting = false, progress = 1f, message = "$jobLabel complete") }
             } catch (c: CancellationException) {
                 if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
                     ThermalPrintJobBridge.cancelCurrentJob("Cancelled in Thermal Banner Printer", getApplication())
                     lastAppliedStagedJobId = null
                     _uiState.update { it.copy(stagedPrintJob = null) }
                 }
-                _uiState.update { it.copy(printStatus = PrintStatus(message = "Cancelled")) }
+                run.updateStatus { PrintStatus(message = "Cancelled") }
                 throw c
             } catch (t: Throwable) {
                 if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
@@ -2078,9 +2054,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(stagedPrintJob = null) }
                 }
                 appendLog("Print failed: ${t.message}")
-                _uiState.update { it.copy(printStatus = PrintStatus(message = "Failed: ${t.message}")) }
-            } finally {
-                PrintForegroundService.stop(getApplication())
+                run.updateStatus { PrintStatus(message = "Failed: ${t.message}") }
             }
         }
     }
@@ -2099,16 +2073,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val settings = _uiState.value.settings
         val profile = resolveEffectiveProfile(settings)
         if (!ensureTransportReady(profile)) return
-        if (_uiState.value.printStatus.isPrinting) return
+        if (printHost.isPrinting) return
 
         val driver = profile.driver
         val darkness = darknessOverride ?: profile.darkness
-        printJob = viewModelScope.launch {
+        printHost.launchPrint("Printing $jobLabel (${profile.name})") { run ->
             var source: PagedSource? = null
-            PrintForegroundService.startOrUpdate(getApplication(), "Printing $jobLabel (${profile.name})", 0f)
-            _uiState.update {
-                it.copy(printStatus = PrintStatus(isPrinting = true, message = "Preparing $jobLabel..."))
-            }
+            run.updateStatus { PrintStatus(isPrinting = true, message = "Preparing $jobLabel...") }
             try {
                 source = withContext(Dispatchers.IO) { createSource() }
                 val totalPages = source.pageCount * copies.coerceAtLeast(1)
@@ -2127,6 +2098,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 TransportLockManager.withDeviceLock(profile.deviceLockKey) {
                     sendStreamOverActiveTransport(
+                        run = run,
                         profile = profile,
                         totalBytes = totalBytes,
                         jobLabel = jobLabel,
@@ -2159,16 +2131,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastAppliedStagedJobId = null
                     _uiState.update { it.copy(stagedPrintJob = null) }
                 }
-                _uiState.update {
-                    it.copy(printStatus = PrintStatus(isPrinting = false, progress = 1f, message = "$jobLabel complete"))
-                }
+                run.updateStatus { PrintStatus(isPrinting = false, progress = 1f, message = "$jobLabel complete") }
             } catch (c: CancellationException) {
                 if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
                     ThermalPrintJobBridge.cancelCurrentJob("Cancelled in Thermal Banner Printer", getApplication())
                     lastAppliedStagedJobId = null
                     _uiState.update { it.copy(stagedPrintJob = null) }
                 }
-                _uiState.update { it.copy(printStatus = PrintStatus(message = "Cancelled")) }
+                run.updateStatus { PrintStatus(message = "Cancelled") }
                 throw c
             } catch (t: Throwable) {
                 if (linkedStagedJobId != null && ThermalPrintJobBridge.stagedJob.value?.jobId == linkedStagedJobId) {
@@ -2177,15 +2147,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(stagedPrintJob = null) }
                 }
                 appendLog("Print failed: ${t.message}")
-                _uiState.update { it.copy(printStatus = PrintStatus(message = "Failed: ${t.message}")) }
+                run.updateStatus { PrintStatus(message = "Failed: ${t.message}") }
             } finally {
                 source?.close()
-                PrintForegroundService.stop(getApplication())
             }
         }
     }
 
     private suspend fun sendStreamOverActiveTransport(
+        run: PrintExecutionHost.PrintRun,
         profile: SavedPrinterProfile,
         totalBytes: Long,
         jobLabel: String,
@@ -2198,23 +2168,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val progressCb: (Long, Long, Float) -> Unit = { sent, total, kbps ->
             val frac = (sent.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f)
             onProgress?.invoke(frac)
-            PrintForegroundService.startOrUpdate(getApplication(), "Printing $jobLabel (${profile.name})", frac)
-            _uiState.update {
-                val flowPaused = it.printStatus.isFlowPaused
-                it.copy(
-                    printStatus = PrintStatus(
-                        isPrinting = true,
-                        progress = frac,
-                        bytesSent = sent,
-                        totalBytes = total,
-                        kbPerSec = kbps,
-                        isFlowPaused = flowPaused,
-                        message = if (flowPaused) {
-                            "Printer buffer full — waiting..."
-                        } else {
-                            "Printing $jobLabel (${(frac * 100).toInt()}%)"
-                        }
-                    )
+            run.notifyProgress("Printing $jobLabel (${profile.name})", frac)
+            run.updateStatus {
+                val flowPaused = it.isFlowPaused
+                PrintStatus(
+                    isPrinting = true,
+                    progress = frac,
+                    bytesSent = sent,
+                    totalBytes = total,
+                    kbPerSec = kbps,
+                    isFlowPaused = flowPaused,
+                    message = if (flowPaused) {
+                        "Printer buffer full — waiting..."
+                    } else {
+                        "Printing $jobLabel (${(frac * 100).toInt()}%)"
+                    }
                 )
             }
         }
@@ -2222,9 +2190,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (profile.transportMode == TransportMode.USB_OTG) {
             val usbId = usbTransport.resolveDeviceId(profile.usbDeviceId, profile.usbVendorId, profile.usbProductId)
                 ?: throw IllegalStateException("No USB printer connected for ${profile.name}")
-            _uiState.update {
-                it.copy(printStatus = PrintStatus(isPrinting = true, totalBytes = totalBytes, message = "Connecting over USB-C OTG..."))
-            }
+            run.updateStatus { PrintStatus(isPrinting = true, totalBytes = totalBytes, message = "Connecting over USB-C OTG...") }
             usbTransport.sendStream(
                 deviceId = usbId,
                 totalEstimatedBytes = totalBytes,
@@ -2235,87 +2201,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         } else {
             val mac = profile.bluetoothMac ?: throw IllegalStateException("No Bluetooth printer linked for ${profile.name}")
-            _uiState.update {
-                it.copy(
-                    printStatus = PrintStatus(
-                        isPrinting = true,
-                        totalBytes = totalBytes,
-                        message = "Connecting to ${profile.name}..."
+            run.updateStatus {
+                PrintStatus(isPrinting = true, totalBytes = totalBytes, message = "Connecting to ${profile.name}...")
+            }
+            transport.sendStream(
+                macAddress = mac,
+                transportMode = profile.transportMode,
+                totalEstimatedBytes = totalBytes,
+                pacingDelayMs = profile.pacingDelayMs,
+                drainSeconds = drainOverride ?: profile.disconnectTimeoutSec,
+                preferredBleCharHints = profile.bleCharHints,
+                driver = profile.driver,
+                paperLengthMm = paperLengthMm,
+                autoDynamicDrain = if (drainOverride != null) false else profile.autoDynamicDrain,
+                estimatedSpeedMmPerSec = profile.estimatedSpeedMmPerSec,
+                keepConnected = profile.keepConnected,
+                idleDisconnectMinutes = profile.idleDisconnectMinutes,
+                enableCompletionFence = enableCompletionFence,
+                skipDrainSignal = run.newSkipDrainSignal(),
+                onFlowPauseChanged = { paused ->
+                    val msg = if (paused) "Printer buffer full — waiting for printer..." else "Resuming $jobLabel..."
+                    run.notifyProgress(
+                        "Printing $jobLabel (${profile.name})",
+                        printHost.status.value.progress,
+                        detail = msg
                     )
-                )
-            }
-            val skipSignal = CompletableDeferred<Unit>()
-            activeDrainSkipSignal = skipSignal
-            try {
-                transport.sendStream(
-                    macAddress = mac,
-                    transportMode = profile.transportMode,
-                    totalEstimatedBytes = totalBytes,
-                    pacingDelayMs = profile.pacingDelayMs,
-                    drainSeconds = drainOverride ?: profile.disconnectTimeoutSec,
-                    preferredBleCharHints = profile.bleCharHints,
-                    driver = profile.driver,
-                    paperLengthMm = paperLengthMm,
-                    autoDynamicDrain = if (drainOverride != null) false else profile.autoDynamicDrain,
-                    estimatedSpeedMmPerSec = profile.estimatedSpeedMmPerSec,
-                    keepConnected = profile.keepConnected,
-                    idleDisconnectMinutes = profile.idleDisconnectMinutes,
-                    enableCompletionFence = enableCompletionFence,
-                    skipDrainSignal = skipSignal,
-                    onFlowPauseChanged = { paused ->
-                        val msg = if (paused) "Printer buffer full — waiting for printer..." else "Resuming $jobLabel..."
-                        PrintForegroundService.startOrUpdate(
-                            getApplication(),
-                            "Printing $jobLabel (${profile.name})",
-                            _uiState.value.printStatus.progress,
-                            detailText = msg
+                    run.updateStatus {
+                        it.copy(isFlowPaused = paused, message = msg)
+                    }
+                },
+                onDrainStatus = { drain ->
+                    val msg = if (drain.confirmedByPrinter) {
+                        "Printer confirmed finish • closing in ${drain.remainingSec}s"
+                    } else {
+                        "Draining printer buffer • ${drain.remainingSec}s remaining"
+                    }
+                    val drainFrac = ((drain.totalSec - drain.remainingSec).toFloat() / drain.totalSec.coerceAtLeast(1))
+                        .coerceIn(0f, 1f)
+                    run.notifyProgress(
+                        "Finishing $jobLabel (${profile.name})",
+                        drainFrac,
+                        detail = msg
+                    )
+                    run.updateStatus {
+                        it.copy(
+                            isPrinting = true,
+                            progress = drainFrac,
+                            isDraining = true,
+                            drainRemainingSec = drain.remainingSec,
+                            drainTotalSec = drain.totalSec,
+                            drainConfirmedByPrinter = drain.confirmedByPrinter,
+                            message = msg
                         )
-                        _uiState.update { st ->
-                            st.copy(
-                                printStatus = st.printStatus.copy(
-                                    isFlowPaused = paused,
-                                    message = msg
-                                )
-                            )
-                        }
-                    },
-                    onDrainStatus = { drain ->
-                        val msg = if (drain.confirmedByPrinter) {
-                            "Printer confirmed finish • closing in ${drain.remainingSec}s"
-                        } else {
-                            "Draining printer buffer • ${drain.remainingSec}s remaining"
-                        }
-                        val drainFrac = ((drain.totalSec - drain.remainingSec).toFloat() / drain.totalSec.coerceAtLeast(1))
-                            .coerceIn(0f, 1f)
-                        PrintForegroundService.startOrUpdate(
-                            getApplication(),
-                            "Finishing $jobLabel (${profile.name})",
-                            drainFrac,
-                            detailText = msg
-                        )
-                        _uiState.update { st ->
-                            st.copy(
-                                printStatus = st.printStatus.copy(
-                                    isPrinting = true,
-                                    progress = drainFrac,
-                                    isDraining = true,
-                                    drainRemainingSec = drain.remainingSec,
-                                    drainTotalSec = drain.totalSec,
-                                    drainConfirmedByPrinter = drain.confirmedByPrinter,
-                                    message = msg
-                                )
-                            )
-                        }
-                    },
-                    onProgress = progressCb,
-                    onLog = ::appendLog,
-                    produceStream = produce
-                )
-            } finally {
-                if (activeDrainSkipSignal === skipSignal) {
-                    activeDrainSkipSignal = null
-                }
-            }
+                    }
+                },
+                onProgress = progressCb,
+                onLog = ::appendLog,
+                produceStream = produce
+            )
         }
     }
 
@@ -2324,24 +2267,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val resolved = usbTransport.resolveDeviceId(profile.usbDeviceId, profile.usbVendorId, profile.usbProductId)
             if (resolved == null) {
                 appendLog("Connect ${profile.name} via USB-C OTG and select it in the Printer tab.")
-                _uiState.update { it.copy(printStatus = PrintStatus(message = "No USB printer connected")) }
+                updatePrintStatus { PrintStatus(message = "No USB printer connected") }
                 return false
             }
             return true
         }
         if (profile.bluetoothMac.isNullOrBlank()) {
             appendLog("Link a Bluetooth device to \"${profile.name}\" in the Printer tab first.")
-            _uiState.update { it.copy(printStatus = PrintStatus(message = "No printer linked")) }
+            updatePrintStatus { PrintStatus(message = "No printer linked") }
             return false
         }
         if (!transport.hasConnectPermission()) {
             appendLog("Bluetooth Connect permission is required.")
-            _uiState.update { it.copy(printStatus = PrintStatus(message = "Bluetooth permission needed")) }
+            updatePrintStatus { PrintStatus(message = "Bluetooth permission needed") }
             return false
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Bluetooth is turned off.")
-            _uiState.update { it.copy(printStatus = PrintStatus(message = "Bluetooth is off")) }
+            updatePrintStatus { PrintStatus(message = "Bluetooth is off") }
             return false
         }
         return true
@@ -2363,33 +2306,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Another app handed over a file the app must not open (see `IncomingUriPolicy`). */
     fun reportRefusedIncomingUri(uri: Uri) {
         appendLog("Refused shared file: only content:// links from other apps are opened (got ${uri.scheme ?: "no"} scheme).")
-        _uiState.update { state ->
-            if (state.printStatus.isPrinting) state
-            else state.copy(
-                printStatus = state.printStatus.copy(
-                    message = "That file could not be opened. Try sharing it from your Photos or Files app."
-                )
-            )
+        updatePrintStatus {
+            if (it.isPrinting) it
+            else it.copy(message = "That file could not be opened. Try sharing it from your Photos or Files app.")
         }
     }
 
     fun dismissStatusMessage() {
-        _uiState.update { state ->
-            if (state.printStatus.isPrinting) state
-            else state.copy(printStatus = state.printStatus.copy(message = "Ready"))
-        }
+        updatePrintStatus { if (it.isPrinting) it else it.copy(message = "Ready") }
     }
 
     fun clearLogs() {
-        _uiState.update { it.copy(logs = emptyList()) }
+        printHost.clearLogs()
+        syncFromPrintHost()
     }
 
     private fun appendLog(msg: String) {
-        val stamp = timeFormat.format(Date())
-        _uiState.update { state ->
-            val updated = (state.logs + "[$stamp] $msg").takeLast(120)
-            state.copy(logs = updated)
-        }
+        printHost.log(msg)
+        syncFromPrintHost()
+    }
+
+    private fun updatePrintStatus(transform: (PrintStatus) -> PrintStatus) {
+        printHost.updateStatus(transform)
+        syncFromPrintHost()
+    }
+
+    private fun syncFromPrintHost() {
+        _uiState.update { it.copy(printStatus = printHost.status.value, logs = printHost.logs.value) }
     }
 
     companion object {
