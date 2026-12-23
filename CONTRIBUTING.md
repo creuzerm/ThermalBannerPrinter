@@ -2,6 +2,8 @@
 
 Thank you for contributing! This project follows a **Test-Driven Development (TDD)** workflow for all protocol drivers, raster encoders, geometry calculations, and printer profile serialization.
 
+Requirements and their status are in [PRD.md](PRD.md), and open work is in [TODO.md](TODO.md). AI agents must also follow [AGENTS.md](AGENTS.md).
+
 ## Development Workflow (TDD)
 
 1. Write failing JVM unit tests first in `app/src/test/java/com/creuzerm/thermalbanner/` covering wire framing, byte-length estimation, DPI scaling, or transport concurrency.
@@ -26,5 +28,6 @@ Thank you for contributing! This project follows a **Test-Driven Development (TD
 ## Pull Request Checklist
 
 - All unit tests pass (`./gradlew testDebugUnitTest`) and debug APK builds cleanly (`./gradlew assembleDebug`).
+- `PRD.md` statuses and `TODO.md` match the change.
 - No personal paths, MAC addresses, credentials, or `local.properties` files are committed.
 - Official package identifiers (`com.creuzerm.thermalbanner`) remain vendor-neutral.

@@ -1,0 +1,61 @@
+# TODO — Shared Work List
+
+The one work list for this repository, shared by the owner, Claude, and Antigravity. [PRD.md](PRD.md) says what the product should do; this file says what is left. Workflow rules are in [AGENTS.md](AGENTS.md).
+
+**Using this file**
+- To claim an item, set **Owner** to `claude`, `antigravity`, or a person, add the branch, and push that change before starting.
+- When done, delete the row, add a line under **Done**, and update the matching PRD status in the same change.
+- New items take the next unused number. Never reuse one. **Next ID: T-24**
+- This repository is public: no passwords, MAC addresses, or personal details here.
+
+## Needs the owner
+
+| ID | Item |
+| :--- | :--- |
+| **T-1** | Record the exact Phomemo and Core Innovations models tested, whether each used Classic Bluetooth or BLE, and whether USB has been tried (PRD section 7). |
+| **T-9** | Confirm or change the **Proposed** decisions D-2 to D-7 (PRD section 10). |
+
+## Now: reliability & privacy
+
+| ID | Item | PRD | Owner / branch |
+| :--- | :--- | :--- | :--- |
+| **T-5** | Stop saving Wi-Fi passwords in history, scrub existing entries on upgrade, and exclude history from Android backup and device transfer. Start: `MainViewModel.printLabelMaker`, `PrintHistoryStore`, manifest `allowBackup`. | NFR-3 | — |
+| **T-2** | Move print execution out of `viewModelScope` so closing the app's screen does not cancel a print; make the wake lock last the whole job (now 25 min). Start: `MainViewModel.launch*PrintJob`, `PrintForegroundService`. | ENG-4 | — |
+| **T-3** | Key `ThermalPrintJobBridge` by job ID so a second job cannot cancel or receive progress from the first; make cancelling from Android stop the active print; add a visible queue. | PRINT-5, ENG-6 | — |
+| **T-6** | Make `release.yml` fail when signing secrets are missing instead of publishing a debug-signed APK; also run lint there. Update the README signing note. | NFR-8 | — |
+| **T-4** | Save full settings (crop, tiles, tone, length, icons) in history so reprints match; handle missing source files. | HIST-2, HIST-3 | — |
+
+## Next: planned experience
+
+| ID | Item | PRD | Owner / branch |
+| :--- | :--- | :--- | :--- |
+| **T-12** | Confirm before removing a saved printer. | UX-5 | — |
+| **T-10** | Easy / Advanced Mode toggle, defaulting to Easy. | UX-1 | — |
+| **T-11** | Guided setup checklist with live driver status and a test print. | UX-2, UX-6 | — |
+| **T-13** | Focused preview sheet for jobs arriving from Android Print. | PRINT-4 | — |
+| **T-14** | Raise text Mega-Banners from `3×` to `4×`. | BAN-4 | — |
+| **T-15** | Cut-mark toggle for text, image, and PDF Mega-Banners. | BAN-5 | — |
+| **T-16** | Check printer status before printing and report mid-job faults. | ENG-8 | — |
+| **T-18** | Offer a direct fix when Bluetooth is off, permission is denied, or no printer is linked. | 6.1 | — |
+
+## Check & fix
+
+| ID | Item | PRD | Owner / branch |
+| :--- | :--- | :--- | :--- |
+| **T-7** | A banner length chosen in Android's Print dialog (such as 10 ft) is loaded with auto length still on, so the chosen length seems to be ignored. Decide the intended behaviour, then fix or document it. | PRINT-2 | — |
+| **T-8** | An unsaved USB printer with an unknown name gets a different default protocol in `ThermalPrintService` than in the app. Share one detection function. | PRINT-1, ENG-2 | — |
+| **T-17** | Apply cooldown pauses to sheets and labels, or say in the help that they are banner-only. | ENG-9 | — |
+| **T-19** | History records a job before checking that it can start, so prints that never ran are listed. | HIST-1 | — |
+
+## Maintenance
+
+| ID | Item | PRD | Owner / branch |
+| :--- | :--- | :--- | :--- |
+| **T-20** | Update Android SDK, Gradle plugin, Kotlin, and libraries; consider Dependabot and pinning GitHub Actions to commit SHAs. | NFR-4 | — |
+| **T-21** | Accessibility pass: TalkBack, touch targets, large fonts. | NFR-5 | — |
+| **T-22** | Add Tier 2 (Robolectric) and Tier 3 (emulator) tests. | Section 9 | — |
+| **T-23** | Split `ThermalBannerApp.kt` (3,100+ lines) by tab and `MainViewModel.kt` (2,300+) by responsibility. Claim this alone: it conflicts with most other work. | — | — |
+
+## Done
+
+- 2026-12-23 (`claude`): Reviewed the PRD against v2.5.0, added statuses and acceptance criteria, created this list, and set up shared agent instructions.

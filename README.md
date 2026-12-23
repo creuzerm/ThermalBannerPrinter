@@ -10,7 +10,7 @@ An open-source, vendor-neutral Android (Kotlin + Jetpack Compose) thermal print 
 
 ## About This Project
 
-This is an **Antigravity AI-coded app** created for personal use to improve the printing experience on portable and desktop thermal printers I happen to own—removing artificial paper-length caps, bridging incompatible mobile apps, adding Android system `PrintService` support, and making one clean tool that talks to multiple printer brands side by side.
+This is an **AI-coded app**, built with Google Antigravity and now maintained with both Antigravity and Claude, created for personal use to improve the printing experience on portable and desktop thermal printers I happen to own—removing artificial paper-length caps, bridging incompatible mobile apps, adding Android system `PrintService` support, and making one clean tool that talks to multiple printer brands side by side.
 
 I am **not affiliated with any printer manufacturer or vendor**, and I am publishing the source code and prebuilt APKs here simply in case they are useful to someone else.
 
@@ -40,7 +40,7 @@ You can track and auto-update this app directly from GitHub Releases using **[Ob
 4. Tap **Add**, then **Install**. Obtainium will notify you and handle in-place updates whenever a new version tag is published.
 
 > **Maintainer Signing Note (For Seamless Obtainium Upgrades):**
-> Android requires APK updates to share the same signing certificate. If `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are configured in GitHub Repository Secrets, [release.yml](.github/workflows/release.yml) signs releases with your permanent release keystore; otherwise it falls back to debug-key signing so CI releases remain installable out of the box.
+> Android requires APK updates to share the same signing certificate. If `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are configured in GitHub Repository Secrets, [release.yml](.github/workflows/release.yml) signs releases with your permanent release keystore; otherwise it falls back to debug-key signing. A debug-signed release can be installed fresh but **cannot update an existing install**, so always configure the secrets before tagging.
 
 ---
 
@@ -55,7 +55,7 @@ Every saved printer stores its own protocol family, DPI, printhead width (dots),
 | **[Pocket BLE Framed (`51 78`)](docs/protocols/ble-5178.md)** | `51 78` binary frames with CRC-8 (`0x07`), `0xAF` energy, `0xA6` lattice, `0xA2` rows, `0xAE` flow control & `0xA3` probe | `203 DPI` • `384 px` (57 mm) • `LSB First` • `30s` floor (`12 mm/s`) | [Core Innovations CTP500 (BLE `51 78` revisions)](docs/devices/core-innovations-ctp500.md) and [MX / GB / GT pocket thermal printers](docs/devices/cat-pocket-ble.md) |
 | **Custom Overrides** | Any family above with custom per-printer hardware values | Custom DPI (`72–600`) • Custom width (`64–4096 px`) | Tunable for rebranded or clone thermal hardware |
 
-See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.md) for Device Definitions, Protocol Specs, and Transport Specs.
+See [PRD.md](PRD.md) for product requirements and what is shipped or planned, [TODO.md](TODO.md) for outstanding work, and [docs/README.md](docs/README.md) for Device Definitions, Protocol Specs, and Transport Specs.
 
 ---
 
@@ -63,8 +63,8 @@ See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.m
 
 - **Simultaneous Multi-Printer Roster:** Save multiple named printers (e.g., multiple 8.5" banner printers, a 57 mm pocket printer, and an 80 mm ESC/POS receipt printer) and switch active targets from the top bar on any tab.
 - **Concurrent System Android `PrintService`:** Exposes every saved and detected Bluetooth/USB printer in Android's native Print dialog (`ThermalPrintService` → *"Thermal Banner Printer Driver"*), advertising per-printer DPI and paper sizes.
-- **Per-Device Concurrency Locking:** `TransportLockManager` assigns a coroutine `Mutex` per physical endpoint so different printers can stream concurrently while jobs targeting the same device serialize safely.
-- **Continuous Banners (up to 32 ft), Note / Scroll Mode & Mega-Banner Tiling (`1×` / `2×` / `3×`):** Print large 90°-rotated horizontal banners (**Solid**, **Hollow Outline**, and **Double Outline** styles, borders, edge registration marks) or switch to **Note / Scroll Mode** to wrap long lists and text notes upright down the roll with hanging bullet indentation and a remembered Android Share-Sheet (`text/plain`, `image/*`, `application/pdf`) mode preference.
+- **Per-Device Concurrency Locking:** `TransportLockManager` assigns a coroutine `Mutex` per physical endpoint so work targeting the same device is serialized safely. The app currently runs **one print job at a time** across all printers.
+- **Continuous Banners (up to 32 ft), Note / Scroll Mode & Mega-Banner Tiling (up to `3×` for text, `4×` for images and PDFs):** Print large 90°-rotated horizontal banners (**Solid**, **Hollow Outline**, and **Double Outline** styles, borders, edge registration marks) or switch to **Note / Scroll Mode** to wrap long lists and text notes upright down the roll with hanging bullet indentation and a remembered Android Share-Sheet (`text/plain`, `image/*`, `application/pdf`) mode preference.
 - **Fan-Fold Sheets (`8.5" × 11"` & `A4`):** Black-Mark (`0x26`) or Plain Pad (`0x0B`), sheet length trim (`±10 mm`), PDF page-range filtering, and reverse stacking order.
 - **4×6 & Custom Labels:** Built-in `4" × 6"`, `4" × 4"`, `3" × 2"`, `2" × 1"`, pocket strips, and saved **Custom Media Presets** (`W × H` mm), plus **Carrier PDF Crop Presets** (`Auto Smart`, `Full`, `Top ½`, `Bottom ½`, `Left ½`, `Right ½`, `Manual Box`), auto 90° rotation, **Crisp Barcode Mode**, and horizontal alignment/offset calibration.
 - **Quick Label Maker:** On-device ZXing rendering for **QR Code**, **Wi-Fi QR**, **Code-128 Barcode**, **Storage Bin**, and **Address** labels scaled to each printer's DPI.
@@ -88,7 +88,7 @@ See [PRD.md](PRD.md) for product requirements and [docs/README.md](docs/README.m
 | `app/src/main/java/com/creuzerm/thermalbanner/service/` | `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
 | `app/src/main/java/com/creuzerm/thermalbanner/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`), `PrintHistoryStore`, and `PrintMediaCache` |
 | `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel`, `IconStudioUi.kt`, `FeatureHelpCatalog.kt`, `FeatureHelpUi.kt`, and Jetpack Compose UI (`ThermalBannerApp.kt`) |
-| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`, `IconContextSeedingTddTest.kt`, `TextNoteModeTddTest.kt`, `FeatureHelpCatalogTddTest.kt`) |
+| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`, `IconContextSeedingTddTest.kt`, `ImageToneAndContrastTddTest.kt`, `TextNoteModeTddTest.kt`, `FeatureHelpCatalogTddTest.kt`) |
 
 ---
 
@@ -129,7 +129,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
 ### 3. CI/CD Workflows
-- **[CI (TDD & Debug APK)](.github/workflows/ci.yml):** Runs on every push/PR to `main`, executes `./gradlew testDebugUnitTest`, uploads JUnit XML reports, and publishes a downloadable debug APK workflow artifact.
+- **[CI (TDD & Debug APK)](.github/workflows/ci.yml):** Runs on every push/PR to `main`, runs unit tests, Android Lint, debug and release builds, and an offline-permission/manifest check, uploads JUnit XML reports, and publishes a downloadable debug APK workflow artifact.
 - **[Release APK (Obtainium)](.github/workflows/release.yml):** Runs on `v*` tags (or manual dispatch), enforces the `./gradlew testDebugUnitTest` TDD gate, stamps `versionName` / monotonic `versionCode` from the tag, builds `assembleRelease`, and creates a GitHub Release with `ThermalBannerPrinter-vX.Y.Z.apk` and its `.sha256` checksum.
 
 ### 4. Enable the System Print Service (Optional)

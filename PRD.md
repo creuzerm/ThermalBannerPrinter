@@ -1,145 +1,263 @@
-# Product Requirements Document (PRD) — Thermal Banner Printer & Multi-Printer Android Driver
+# Product Requirements Document (PRD) — Thermal Banner Printer
 
-## 1. Overview, Positioning & Problem Statement
+**Baseline:** v2.5.0, reviewed 2026-12-23 against the code. Outstanding work lives in [TODO.md](TODO.md); hardware, protocol, and transport details live in the [Driver Specs Index](docs/README.md).
 
-**Thermal Banner Printer is an Android System Print Driver first.** Its primary mission is to let users print reliably from **any third-party Android app** (Chrome, Gmail, Docs, Google Photos, PDF viewers, shipping/carrier apps) directly to portable and desktop direct-thermal printers through Android's native Print dialog and Share sheet.
+**How to read this document.** Every requirement has a stable ID and a status. IDs are never reused or renumbered.
 
-Existing manufacturer apps fail at this core workflow: they lock users inside single-vendor apps, force clunky export-and-reimport steps, strip-slice wide photos when invoked from `PrintHelper`, or impose artificial paper-length caps.
-
-**In-app printing utilities are secondary** value-add tools that provide capabilities vendor apps omit or restrict—most notably continuous panoramic banners and **multi-page Mega-Banner tiling (`1×`–`n×`) with optional cut marks**, alongside shipping-label auto-crop, a Quick Label Maker, and live 1-bit thermal preview controls.
-
-Across both third-party printing and in-app tools, supported physical media spans:
-1. **Continuous Thermal Rolls** up to `8.5"`, `A4`, `110 mm`, `80 mm`, `57 mm`, and `53 mm` rolls.
-2. **Fan-Fold Sheets** (`8.5" × 11"` US Letter, `A4`, `4" × 6"` shipping labels).
-3. **Die-Cut & Black-Mark Labels** (notably `4" × 6"` shipping labels, `4" × 4"`, `3" × 2"`, `2" × 1"`, and custom sizes).
-
-All hardware-, protocol-, and transport-level specifications are decoupled from this PRD in the [Driver Specs Index](docs/README.md).
-
----
-
-## 2. Ideal User Experience (UX)
-
-### 2.1 Guiding UX Principles
-- **Print-Driver-First:** Printing from Chrome, Gmail, Photos, or PDF viewers is the primary, zero-friction path. Setup exists to get the user ready to print from other apps in under two minutes.
-- **Easy by Default, Powerful on Demand:** New users start in **Easy Mode**, seeing only printer names, connection status, paper size, and darkness. Wire-level parameters remain tucked behind an explicit **Advanced Mode** toggle.
-- **Self-Documenting Controls Across All Features:** Every tab, studio control, media/label option, icon/sticker tool, printer profile field, and driver setting must provide concise inline help text explaining **what it does**, paired with a tap-to-expand contextual help detail (`?`) covering **when to use/change it** and **concrete examples**, plus an in-app **Quick Navigation Guide** and a persisted **Show Inline Help Hints** toggle (default `ON`) accessible from the top bar and Driver tab.
-
-### 2.2 First-Run Onboarding & Easy Mode (Default)
-1. **Guided Driver Activation:** A clean checklist walks new users through granting required runtime permissions (Bluetooth, optional USB-C OTG, Notifications) in plain language and provides a one-tap button + live status indicator to enable **Thermal Banner Printer Driver** in Android Printing Settings.
-2. **Easy Mode — Curated Printer Setup:**
-   - Tapping **Add Printer** scans nearby Bluetooth (Classic & BLE) and connected USB OTG printers and matches them against a curated catalog of well-documented thermal printer definitions (sourced from `docs/devices/`).
-   - Users simply pick a discovered printer (or choose a supported model family from the list) and tap **Save**. The app applies pre-tuned defaults (DPI, head width, protocol, bit order, drain hold, dithering) with zero hex codes, UUIDs, or byte timings shown.
-   - As more well-documented thermal printers are added to `docs/devices/` and `DriverRegistry`, they automatically appear as one-tap Easy Mode choices.
-3. **Confidence Check (Optional):** Offers a one-tap **Print Test Strip** button so users confirm paper alignment and darkness right away before switching to third-party apps.
-
-### 2.3 Printer Fleet Management (Add, Switch & Remove)
-- **Add Printers:** Users can add multiple printers (e.g., an 8.5" wide banner printer, a 4"×6" label printer, and a 57 mm pocket printer) via Easy Mode discovery/catalog or Advanced Mode custom profiles.
-- **Switch Printers:** In-app tools show the active printer in a compact top selector; all saved printers remain **concurrently published** to Android's system Print dialog so users pick their target directly inside third-party apps without reopening Thermal Banner Printer first.
-- **Remove Printers:** Users can remove any saved printer from the fleet with a confirmation prompt. Removal immediately deletes the stored profile and unpublishes it from `ThermalPrintService`, safely reassigning the active printer if another saved profile remains (or returning to the empty-state Add Printer prompt if none remain).
-
-### 2.4 Mandatory Contextual Help Across All Features & Advanced Controls
-Every feature across all five app tabs (**Banner**, **Docs**, **Maker**, **Printer**, **Driver**) plus **Icon Add-Ons & Sticker Overlays** must include concise inline help text (toggleable via **Show Inline Help Hints**) and a tap-to-expand `?` helper with **when to use** guidance and **concrete examples**, backed by a top-bar **App Navigation Guide** dialog.
-
-#### All-Features Help Coverage
-| App Area | Covered Controls & Navigation Help |
+| Status | Meaning |
 | :--- | :--- |
-| **Top-Bar App Navigation Guide** | Quick `?` menu explaining System Print (`PrintService`), Share sheet (`ACTION_SEND`), all 5 tabs with one-tap tab jump, and the global **Inline Help Hints** toggle. |
-| **Banner & Note Studio (`Banner`)** | Print Mode (`Banner` vs. `Note / Scroll`), `ACTION_SEND` shared-text default, `1-Bit Preview` / `Mirror` / `Invert`, Note size (`8–48 pt`) / alignment / line spacing, Mega-Banner strips (`1×–3×`), letter fill styles, fonts, borders, and Auto/Fixed length (`1–32 ft`). |
-| **Docs, Media, Fan-Fold & Labels (`Docs`)** | Paper/Media mode (`Banner Roll`, `Fan-Fold Sheet`, `4x6 & Labels`), sheet/label sizes & sensors, Quick Toggles (`Auto Contrast`, `Remove BG`, `1-Bit Preview`, `Mirror`, `Invert`), Crop presets (`Auto Smart`, `Full`, halves, `Manual Box`), `Crisp Barcode Mode`, Fit mode, Content Scale (`25%–150%`), PDF Page Range & Reverse Order, Auto-Rotate, Mega-Banner (`1×–4×`), Seamless PDF stitch, Proportional/Fixed length (`0.25–32 ft`), Copies, and Tone/Contrast (`Brightness`, `Contrast`, `White Clip 0%–50%`, `Dither Threshold`). |
-| **Quick Label Maker (`Maker`)** | Label templates (`QR + Text`, `Wi-Fi QR`, `Code-128`, `Storage Bin`, `Address`), Target Label Size, Wi-Fi security (`WPA`/`WEP`/`Open`), Border Frame, and Copies. |
-| **Icons & Sticker Overlays** | Flanking Header/Footer & Bookend slots (with mirror toggle), Label Badge slot, Freeform Sticker Overlays (`X`/`Y`/Size/Rotation), and zero-`INTERNET` Obtainium Icon Add-Ons. |
-| **Printer & Driver Settings (`Printer` / `Driver`)** | Saved fleet & Quick-Add templates, BT/USB discovery, System Print Driver link, Custom Media Presets, Roll Width, Label Alignment/Offset/Post-Feed, Fan-Fold Trim, Darkness, Dither Mode, Block Mode, Cooldown Pause, Pacing Delay, Tear-Off Feed, Calibration tests, Recent Jobs, and Diagnostic Logs, plus all hardware/protocol overrides below. |
+| **Shipped** | In the code on `main`. Not a claim that it was tested on every printer; see [Hardware Verification](#7-hardware-verification). |
+| **Partial** | Works, but part of the requirement is missing or wrong. The gap is stated and linked to a `TODO.md` item. |
+| **Planned** | Wanted, not built. Must not be described as existing in the README, help text, or release notes. |
 
-Toggling **Advanced Mode** unlocks full hardware, protocol, and transport overrides for unsupported clones, dual-firmware hardware revisions, and fine calibration. **Every advanced field must display inline help text with examples:**
+---
 
-| Advanced Control | Required Inline Help Pattern (Explanation + Trigger + Example) |
+## 1. Overview
+
+### 1.1 Problem & Positioning
+**Thermal Banner Printer is an Android system print driver first.** It lets users print from any third-party Android app (Chrome, Gmail, Docs, Google Photos, PDF viewers, shipping apps) to portable and desktop direct-thermal printers through Android's native Print dialog and Share sheet.
+
+Manufacturer apps fail at this: they lock users inside a single-vendor app, force export-and-reimport steps, slice wide photos into strips, or cap paper length.
+
+**In-app tools are secondary.** They cover what vendor apps omit: long continuous banners, multi-strip Mega-Banners, shipping-label cropping, a label maker, and a 1-bit thermal preview.
+
+### 1.2 Users
+1. **Primary: the owner.** Prints from an Android tablet and other Android devices to several thermal printers of different brands.
+2. **Secondary: the public.** Anyone with a compatible printer who installs from GitHub or Obtainium. Support is best effort.
+
+### 1.3 Goals
+- Print from another app without exporting files or opening a vendor app.
+- Get a new user from install to first print in under two minutes (target; depends on UX-1 and UX-2).
+- Support several printers of different brands from one app.
+- Stay fully offline.
+
+### 1.4 Non-Goals
+- Inkjet, laser, or color printing.
+- Cloud printing, accounts, analytics, or telemetry.
+- Network (Wi-Fi/Ethernet) printers, which would require the `INTERNET` permission.
+- Google Play distribution (see decision D-6).
+- iOS or desktop versions.
+
+### 1.5 Supported Media
+1. **Continuous rolls** up to `8.5"`, `A4`, `110 mm`, `80 mm`, `57 mm`, and `53 mm`.
+2. **Fan-fold sheets:** `8.5" × 11"`, `A4`, and `4" × 6"` labels.
+3. **Die-cut and black-mark labels:** `4" × 6"`, `4" × 4"`, `3" × 2"`, `2" × 1"`, and custom sizes.
+
+Actual sizes and sensors depend on each printer's reported capabilities.
+
+---
+
+## 2. User Experience
+
+### 2.1 Principles
+- **Print driver first:** printing from other apps is the primary path; setup exists to enable it.
+- **Easy by default, powerful on demand:** new users should see only printer, connection, paper, and darkness.
+- **Self-documenting:** every control explains what it does, when to change it, and gives an example.
+
+### 2.2 Setup & Printer Management
+
+| ID | Requirement | Status |
+| :--- | :--- | :--- |
+| **UX-1** | **Easy / Advanced Mode.** A persisted toggle, defaulting to Easy, that hides wire and transport settings. | **Planned** (T-10). All controls are always visible today. |
+| **UX-2** | **Guided setup.** A checklist for permissions (in plain language), enabling the print driver with a live on/off indicator, and adding a printer. | **Partial** (T-11). Permission prompt and a link to Android print settings exist; the checklist and live indicator do not. |
+| **UX-3** | **Add printers** by Bluetooth/BLE scan, USB, or vendor-neutral Quick-Add templates, with defaults applied from the detected protocol family. | **Shipped** |
+| **UX-4** | **Save several printers and switch** between them from the top bar on any tab. | **Shipped** |
+| **UX-5** | **Remove a printer** with a confirmation prompt, reassigning the active printer. | **Partial** (T-12). Removal works but happens on one tap, without confirmation. |
+| **UX-6** | **Test print:** 1.2" banner strip, label, and fan-fold calibration prints. | **Shipped** in the Printer tab; not yet offered during setup (T-11). |
+
+**Acceptance: UX-1.** On a fresh install no hex codes, UUIDs, byte timings, or bit order are visible; switching to Advanced reveals them; the choice survives restart; switching modes never changes saved printer values. Existing users keep their saved settings.
+
+**Acceptance: UX-2.** Each step shows done or not done and updates on return from Android settings. The checklist can be skipped and reopened. A printer can be tested from the last step.
+
+**Acceptance: UX-5.** Cancel leaves the printer untouched. Confirm removes it from the app and from Android's print dialog on the next discovery.
+
+### 2.3 Contextual Help
+
+| ID | Requirement | Status |
+| :--- | :--- | :--- |
+| **HELP-1** | Inline help text plus a tap-to-expand `?` with when-to-use guidance and a concrete example, sourced from the brand-free `FeatureHelpCatalog`. | **Shipped** |
+| **HELP-2** | Top-bar **App Navigation Guide** covering system Print, Share, and all five tabs with one-tap jumps. | **Shipped** |
+| **HELP-3** | Persisted **Show Inline Help Hints** toggle (default on). | **Shipped** |
+
+**Required coverage**
+
+| App area | Controls that must have help |
 | :--- | :--- |
-| **Protocol Family** | Explains the wire language spoken by the printer; tells users when to switch (e.g., *"If your 57 mm pocket printer prints blank paper or gibberish under ESC/POS, switch to Pocket BLE Framed (51 78)."*). |
-| **DPI & Printhead Width (px)** | Explains dots-per-inch and printable head width (`72–600 DPI`, `64–4096 px`); gives concrete examples (e.g., *"Standard 57 mm / 58 mm pocket printers use `203 DPI` / `384 px`; 80 mm receipt printers use `203 DPI` / `576 px`; 8.5\" wide printers use `300 DPI` / `2352 px`."*). |
-| **Bit Order (`MSB First` / `LSB First`)** | Explains horizontal pixel bit packing; tells users the visual symptom (e.g., *"Use `LSB First` if 8-pixel columns appear mirrored or scrambled inside each horizontal strip."*). |
-| **Transport Mode (`Auto` / `SPP` / `BLE` / `USB`)** | Explains physical link selection and `Auto` fallback order (e.g., *"Use `BLE GATT` if Classic Bluetooth pairing fails; use `USB-C OTG` for fastest zero-dropout 32 ft banners."*). |
-| **BLE Characteristic Hint** | Explains optional GATT write UUID substring matching with examples (e.g., *"Leave blank for default (`ff02`, `ae01`). Enter a custom 4-hex prefix like `2af1` if your printer connects but never receives data."*). |
-| **Block Mode & Chunk Pacing** | Explains `Seamless` vs. `Chunked (255 lines/block)` and inter-chunk delay (e.g., *"Use `Chunked 255` and increase pacing (`6–10 ms`) if long prints drop lines or stall mid-page on small-buffer pocket printers."*). |
-| **Disconnect Drain Hold (`0–180 s` floor, auto-scaled up to `600 s`)** | Explains automatic print-length drain scaling (`Auto-Scale Drain by Print Length`, `Estimated Print Speed 5–150 mm/s`), early exit on printer completion replies, live countdown with **Finish Now**, and optional **Keep Bluetooth Connected** (`1–15 min` idle auto-disconnect). |
-| **Auto-Cut & Sensor Mode** | Explains `Gap`, `Black Mark`, and `Continuous` media sensors plus cutter commands (`Partial`, `Full`, `Feed + Cut`) with examples (e.g., *"Use `Gap` for die-cut 4\"×6\" labels; use `Continuous` for banner rolls."*). |
-| **Thermal Cooldown Pacing** | Explains periodic mid-job pauses (`2–15 s` every `1–10 ft`) with examples (e.g., *"Set a `5 s` pause every `3 ft` on dense photo banners to prevent thermal head shutoff."*). |
-| **Status & Raw Hex Diagnostics** | Explains hardware telemetry flags (battery, paper, cover, overheat) and raw hex output for troubleshooting or filing printer-support requests. |
+| **Banner** | Print mode (`Banner` / `Note / Scroll`), shared-text default, `1-Bit Preview`, `Mirror`, `Invert`, Note size (`8–48 pt`), alignment, line spacing, Mega-Banner strips, letter styles, fonts, borders, length |
+| **Docs** | Media mode, sheet/label sizes and sensors, Quick Toggles, Crop presets, `Crisp Barcode Mode`, Fit mode, Content Scale, Page Range, Reverse Order, Auto-Rotate, Mega-Banner, Seamless PDF stitch, length, Copies, tone controls |
+| **Maker** | Templates, label size, Wi-Fi security, border, copies |
+| **Icons & stickers** | Bookends with mirror, label badge, stickers (`X`/`Y`/size/rotation), Icon Add-Ons |
+| **Printer / Driver** | Saved printers, templates, discovery, print driver link, custom presets, roll width, alignment/offset/post-feed, fan-fold trim, darkness, dither, block mode, cooldown, pacing, tear-off feed, calibration, recent jobs, diagnostic log |
 
-### 2.5 Primary Journey — Printing from 3rd-Party Apps (Print Driver First)
-1. **Standard Android Print Flow (`ThermalPrintService`):**
-   - User taps **Print** in any third-party app (Chrome, Gmail, Google Photos, Drive, PDF viewer, shipping app) and selects a saved printer.
-   - Standard `8.5" × 11"` remains the default `PrintAttributes` aspect ratio so `PrintHelper`-based apps (such as Google Photos) do not pre-slice wide images before handing off to the driver.
-   - Selecting **Print** hands the job off to a focused **Print Preview & Adjust** sheet (with an `IMPORTANCE_HIGH` tap-to-open notification fallback when Android blocks background activity launches).
-   - In Easy Mode, the handoff sheet surfaces only essential job controls: live **1-Bit Thermal Preview**, **Paper/Label Preset**, **Auto-Crop & Manual Crop**, **Scale/Zoom (`25%–150%`)**, **Banner Length**, **Darkness**, and one-tap **Print**.
-   - Printing runs in a foreground service with wake lock and a live progress + **Cancel** notification so the user can immediately return to their previous app.
-2. **Android Share Sheet (`ACTION_SEND`):**
-   - Sharing an image, panorama, PDF, or text directly to **Thermal Banner Printer** opens the same focused preview/adjust flow for 100% uncropped printing.
-3. **Scaling, Cropping, Zooming & Roll Pagination:**
-   - Unified layout controls allow users to scale, crop, zoom, and span content across multiple pages or continuous strips (adapted naturally for continuous thermal rolls as well as sheet and label media).
+**Hardware settings help** must give the trigger and an example:
 
-### 2.6 Secondary Journey — In-App Studio & Value-Add Utilities
-Offered as secondary tabs/tools for workflows vendor apps do not support well:
-- **Continuous & Multi-Page Mega-Banner Studio (Signature Feature):**
-  - **Text Banner Studio & Note / Scroll Mode:** Offers both rotated 90° horizontal banners (**Solid**, **Hollow Outline**, and **Double Outline** styles rendered via clean merged-silhouette outer strokes, borders, and auto or fixed length) and **Note / Scroll Mode** (upright portrait wrapping down the roll with hanging bullet/checklist indentation, configurable font size/alignment/line spacing, and remembered `ACTION_SEND` shared-text mode preference).
-  - **Image & PDF Banners:** Auto-rotates landscape graphics and stitches multi-page PDFs seamlessly.
-  - **Multi-Page Mega-Banner Tiling (`1×`–`n×`) with Optional Cut Marks:** Splits oversized banners into multiple paper-width continuous strips (e.g., `8.5"`-wide strips assembling to `17"`, `25.5"`, `34"`, or wider) for wall assembly, featuring **optional cut marks** (toggleable corner/edge trim crop marks and registration tick marks so users can trim margins cleanly and align adjoining strips accurately).
-- **Fan-Fold & Shipping Label Toolkit:** Page-range filtering, reverse stacking order, `±10 mm` height trim calibration, carrier PDF crop presets, and crisp barcode thresholding.
-- **Quick Label Maker:** On-device QR, Wi-Fi QR, Code-128, Storage Bin, and Address label generator scaled to each printer's DPI.
-- **Banner & Label Icons (Smart Slots + Sticker Overlays):** Adds crisp monochrome vector/raster icons across **Text Banner Studio** (left/right flanking bookend slots with mirror toggle), **Quick Label Maker** (badge slot), and **Image & PDF Banners** (shared freeform sticker overlay layer). Core stays 100% offline (`zero INTERNET`) with a built-in local SVG/PNG picker plus an **Icon Add-Ons** panel offering one-click Obtainium installation of external icon plugins such as the optional `ThermalBannerIcons` Companion APK, seeding `ACTION_PICK_ICON` with privacy-filtered banner/label/media context (`EXTRA_CONTEXT_TEXT`, excluding Wi-Fi passwords, personal addresses, and generic camera filenames) for automatic simple-keyword or AI-when-ready lookup (see [Icon Plugin & Companion Spec](docs/plugins/ICON_PLUGIN_SPEC.md)).
-- **Print History:** Local recent-job log for one-tap re-printing.
+| Control | What help must convey |
+| :--- | :--- |
+| **Protocol Family** | The printer's wire language; switch if output is blank or gibberish. |
+| **DPI & Printhead Width** | `72–600 DPI`, `64–4096 px`; for example `203 / 384` (57–58 mm), `203 / 576` (80 mm), `300 / 2352` (8.5"). |
+| **Bit Order** | Use `LSB First` if 8-pixel columns look mirrored or scrambled. |
+| **Transport Mode** | `Auto` tries Classic SPP, then BLE; `USB_OTG` is chosen explicitly. |
+| **BLE Characteristic Hint** | Leave blank for defaults; enter a prefix if the printer connects but receives nothing. |
+| **Block Mode & Pacing** | Use `Chunked 255` and more delay if long prints drop lines or stall. |
+| **Drain Hold** | `0–180 s` floor, auto-scaled to `600 s`; early exit, **Finish Now**, and **Keep Bluetooth Connected** (`1–15 min`). |
+| **Auto-Cut & Sensor Mode** | Gap, black mark, and continuous media; partial, full, and feed-and-cut. |
+| **Cooldown** | Pause `2–15 s` every `1–10 ft` for dense prints. |
+| **Status & Raw Hex** | Battery, paper, cover, and heat flags, plus raw bytes for support requests. |
 
 ---
 
-## 3. Connection & Protocol Architecture
+## 3. Printing From Other Apps (Primary)
 
-To keep product requirements independent of specific printer models and wire encodings, all hardware- and link-level specifications live under [docs/README.md](docs/README.md):
+| ID | Requirement | Status |
+| :--- | :--- | :--- |
+| **PRINT-1** | Publish all saved and detected Bluetooth/USB printers to Android's Print dialog, each with its own DPI and paper sizes. | **Shipped** |
+| **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. | **Shipped** |
+| **PRINT-3** | Stage the PDF safely, then open the app, with a tap-to-open notification when Android blocks the launch. | **Shipped** |
+| **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the full Docs tab with the job loaded. |
+| **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3). See 6.2. |
+| **PRINT-6** | Accept `image/*`, `application/pdf`, and `text/plain` from the Share sheet uncropped, plus PDFs via **Open with**. Shared text opens in the remembered Banner or Note / Scroll mode. | **Shipped** |
+| **PRINT-7** | Keep staged and shared files in the bounded `PrintMediaCache` (12 files / 64 MB) for repeat prints and tweaks. | **Shipped** |
 
-- **Protocol Boundary (`ThermalProtocolDriver` & `ProtocolFamily`):** Capability reporting (`PrinterCapabilities`), continuous raster streaming, paged media streaming, feed-only sequences, status polling/parsing, and exact byte-count estimation. See [docs/protocols/](docs/README.md#protocol-specs).
-- **Transport Boundary (`TransportMode`, `BluetoothDrainPolicy` & `TransportLockManager`):** Physical links (**Bluetooth Classic SPP**, **BLE GATT**, and **USB-C OTG**) handle discovery, MTU/chunk sizing, pacing, mid-stream flow control (`0xAE` on `CAT_BLE_5178`), end-of-job completion probes (`GS r 1`, `0xA3`, `1F 11 11`), dynamic length-scaled drain holds (`0–180 s` floor, up to `600 s` auto-scaled) with **Finish Now**, optional persistent idle-timeout Bluetooth sessions (`1–15 min`), and per-endpoint concurrency locking. See [docs/transports/](docs/README.md#transport-specs).
-- **Device Definitions & Easy-Mode Catalog (`DriverRegistry`):** Documented printers under [docs/devices/](docs/README.md#device-definitions) feed vendor-neutral Quick-Add templates for Easy Mode while per-printer overrides support custom hardware in Advanced Mode.
-- **Icon Plugin & Add-On Boundary:** Core stays free of bundled icon bloat, network code, and heavy AI runtimes by exposing an open `<queries>` / `ContentProvider` / `ACTION_PICK_ICON` plugin contract and Obtainium deep-link handoff. See [docs/plugins/ICON_PLUGIN_SPEC.md](docs/plugins/ICON_PLUGIN_SPEC.md).
+**Acceptance: PRINT-1–3.** From Chrome, Gmail, and Google Photos: the saved printer is listed, the image or page arrives whole, and the job is reachable by notification if the app does not open itself.
 
----
-
-## 4. Functional Requirements (Prioritized)
-
-### 4.1 Primary — System `PrintService` & 3rd-Party App Handoff
-- **`ThermalPrintService`:** Concurrently publishes all saved and detected Bluetooth/USB printers to Android's native Print framework, keeping `STD_LETTER` (`8.5" × 11"`) as default `MediaSize` alongside `STD_PHOTO_4X6`, `STD_SQUARE`, and selectable Banner (`0.25–32 ft`), Fan-Fold, Label, and Custom Preset media sizes.
-- **Reliable Job Staging:** Extracts `ParcelFileDescriptor` and `PrintJobInfo` on the main thread, buffers PDFs on `Dispatchers.IO`, stages via `ThermalPrintJobBridge`, and pairs `singleTop` `MainActivity` launch with a high-priority notification fallback. Staged Android Print PDFs and transient shared media are retained in a bounded local cache (`PrintMediaCache`) across completion/cancellation for immediate repeat printing, tweaks, retries, and Print History reprints, with multi-copy support across Banner Roll, Fan-Fold, and Label modes.
-- **Share Sheet (`ACTION_SEND`):** Accepts `image/*`, `application/pdf`, and `text/plain` directly from third-party apps without pre-cropping, routing shared text into the user's remembered **Banner (Rotated)** or **Note / Scroll** default mode (and updating that default when switched on a shared item).
-
-### 4.2 Printer Setup, Easy/Advanced Modes & Fleet Management
-- **Easy Mode / Advanced Mode Toggle:** Persisted UI preference defaulting to **Easy Mode** for streamlined onboarding and hiding wire/transport overrides until **Advanced Mode** is enabled.
-- **Inline Contextual Help & Navigation Guide:** All 5 tabs (**Banner**, **Docs**, **Maker**, **Printer**, **Driver**) and Icon Studio sections render inline + tap-to-expand (`?`) contextual help text with trigger conditions and concrete examples from a centralized pure-Kotlin `FeatureHelpCatalog`, paired with a top-bar **App Navigation Guide** and a persisted `showHelpHints` toggle (default `true`).
-- **Add / Switch / Remove Fleet:** Supports adding multiple printers (via Easy Mode curated templates or Advanced Mode custom profiles), switching the active printer, and removing saved printers with confirmation and clean `PrintService` updates.
-
-### 4.3 Secondary — Continuous Banners & Multi-Page Mega-Banner Tiling
-- **Text, Note / Scroll, Image & PDF Banners:** Supports continuous streaming, upright wrapped portrait notes/lists (`TextPrintMode.NOTE` with hanging bullet indentation, adjustable point size, alignment, and line spacing), borders, inter-page PDF margin trimming, and `Solid` / `Hollow Outline` / `Double Outline` text styles. Outline modes render via multi-pass outer stroke plus interior knockout fill with unhinted subpixel alignment, optical letter-spacing compensation, and proportional stroke scaling across pocket, wide-format, and Mega-Banner strips (including the diagnostic calibration strip) so variable fonts never show internal overlapping box seams.
-- **Mega-Banner Tiling (`1×`–`n×`) & Optional Cut Marks:** Tiles oversized banners across `2`–`n` continuous strips with a toggle for **Cut Marks & Registration Ticks** along strip edges/corners for accurate trimming and multi-strip alignment.
-- **Banner & Label Icons, Smart Slots & Sticker Overlays:** Supports Smart Slots (Left/Right bookend slots with optional horizontal mirror on Text Banners; badge slot on Quick Labels) alongside a shared Sticker Overlay layer (`normalizedX`, `normalizedY`, `scale`, `rotationDeg`) across Text, Label, and Image/PDF Banners. Accepts both SVG (`image/svg+xml`, vector-rendered cleanly at Mega-Banner DPIs) and PNG (`image/png`) icons with per-icon thermal styles (`Solid`, `Hollow Outline`, `Invert`, `Mirror`) rendered strictly within the `256`-row band memory budget, backed by a defense-in-depth SVG allowlist sanitizer.
-
-### 4.4 Secondary — Fan-Fold Sheets & Shipping / Die-Cut Labels
-- **Fan-Fold Modes:** Supports `8.5" × 11"` US Letter, `A4`, and `4" × 6"` fan-fold labels using Black Mark or Plain Full-Sheet Padding sensor modes (per protocol spec) with `±10 mm` height trim calibration, page-range filtering (`"1-2, 4"`), and reverse stacking order.
-- **4×6 & Custom Labels:** Built-in `4" × 6"`, `4" × 4"`, `3" × 2"`, `2" × 1"` plus user-saved **Custom Media Presets** (`W × H` mm/inches, sensor mode, alignment, offset, darkness).
-- **Carrier PDF Crop Presets & Barcode Sharpness:** **Auto Smart Crop**, **Full Page**, **Top ½**, **Bottom ½**, **Left ½**, **Right ½**, and **Manual Crop Box** (`L/T/R/B` sliders) with automatic 90° rotation, **Crisp Barcode Mode** (hard 1-bit threshold), `Auto`/`Left`/`Center`/`Right` alignment, and `±15 mm` horizontal nudge.
-
-### 4.5 Secondary — Quick Label Maker, Icon Add-Ons & 1-Bit Thermal Preview
-- **Quick Label Maker:** Generates native print-resolution labels (scaled to each printer's configured DPI) on-device via ZXing (`QR Code`, `Wi-Fi QR`, `Code-128 Barcode`, `Storage Bin`, `Address`), with optional Smart Badge icons and sticker overlays.
-- **Zero-`INTERNET` Icon Sourcing & Obtainium Add-Ons:** Includes a built-in local SVG/PNG file picker (`ACTION_OPEN_DOCUMENT`) plus automatic discovery of installed icon plugin APKs via `<queries>` / `ContentProvider` / `ACTION_PICK_ICON` (passing privacy-filtered `EXTRA_CONTEXT_TEXT` so plugins seed offline search on simple phrases or trigger AI theme search when ready), and an **Icon Add-Ons** panel with one-tap `obtainium://app/...` deep-link installation (with browser fallback to GitHub Releases). Network icon fetching (8-library offline FTS4 search index with on-demand HTTPS SVG fetch) and optional local AI printability/sanity inspection (pluggable LiteRT-LM registry + optional user-configured LAN vision endpoint) live exclusively in the separate companion repository (`ThermalBannerIcons`) per [ICON_PLUGIN_SPEC.md](docs/plugins/ICON_PLUGIN_SPEC.md).
-- **Live 1-Bit Thermal Preview:** Real-time preview of exact monochrome dithered dots (`Floyd-Steinberg`, `Atkinson`, `Threshold`) with one-tap **Auto Contrast**, **Remove Background / White Clip** (`0%–50%` gray forced to pure white), **Brightness** (`-80..+80`), **Contrast** (`0.5×..2.5×`), **Threshold** (`40..220`), **Invert Colors**, and **Mirror Horizontally**.
-
-### 4.6 Hardware Reliability & Print History
-- **Foreground Print Service + Wake Lock:** Keeps multi-minute prints alive with screen off, showing live progress and **Cancel**.
-- **Thermal Cooldown Pacing:** Optional automatic pause (`2–15 s`) every `N` feet (`1–10 ft`) mid-stream.
-- **Pre-Print Status Check & History:** Queries hardware status via each protocol's status spec (reporting battery %, paper state, cover state, overheat flag, and raw hex where supported) and persists recent jobs locally for one-tap re-printing.
+**Acceptance: PRINT-5.** With job A printing and job B queued, A's progress never appears on B, A is not cancelled by B, and cancelling either from Android's print queue stops only that job.
 
 ---
 
-## 5. Non-Functional Requirements
-- **Fixed Memory Streaming:** All banner and paged jobs render in `256`-row vertical bands (`< 4 MB` peak bitmap footprint even on 32 ft wide-format banners).
-- **Android Compatibility & Offline Privacy:** `minSdk = 26`, `targetSdk = 34`; handles Android 12+ Bluetooth (`BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`) and Android 13+ notification (`POST_NOTIFICATIONS`) runtime permissions; 100% local/offline (`INTERNET` permission omitted from the core APK—all on-demand icon downloads and optional local AI inspection reside in external add-on/companion APKs).
+## 4. In-App Tools (Secondary)
 
-### CI/CD Quality & Testing Gates
-- **Tier 1 (Active CI Gates):** JVM TDD unit suite (protocol framing, band-boundary dithering for Floyd-Steinberg & Atkinson, non-byte-aligned widths, noisy/truncated status parsing, `ThermalPrintService` default-media anti-strip-slicing & printer-ID routing, `PrintHistoryStore` JSON/cap/dedup, media sizing, Note / Scroll word-wrapping & sizing math, outline text render passes & stroke scaling, transport locking, brand-free templates, `FeatureHelpCatalog` 100% topic coverage & brand-free help copy validation, plugin contract & context-seeding extraction/privacy rules, SVG allowlist sanitization, and icon slot/overlay layout math), Android Lint (`lintDebug`), Debug + Release APK compilation (`assembleDebug`, `assembleRelease`), APK offline/manifest verification (confirming `android.permission.INTERNET` is absent and `BIND_PRINT_SERVICE` + `ACTION_SEND` are present), and `apksigner verify` on tagged releases.
-- **Tier 2 (Planned — Framework/Robolectric):** `ImageUriDecoder` fallback chain & EXIF rotation, renderer memory/output checks, and transport discovery/hint fakes.
-- **Tier 3 (Planned — Emulator Compose UI):** End-to-end Easy/Advanced onboarding, Add/Switch/Remove printer flows, and `ACTION_SEND` launch checks on API 34 emulator.
+### 4.1 Banners & Notes
+
+| ID | Requirement | Status |
+| :--- | :--- | :--- |
+| **BAN-1** | Rotated text banners with fonts, borders, and clean `Solid`, `Hollow Outline`, and `Double Outline` styles (no internal glyph seams); auto or fixed length to `32 ft`. | **Shipped** |
+| **BAN-2** | **Note / Scroll Mode:** upright wrapped text with hanging bullets, adjustable size, alignment, and spacing. | **Shipped** |
+| **BAN-3** | Image and PDF banners with auto-rotation, seamless multi-page stitching, scaling (`25–150%`), and length `0.25–32 ft`. | **Shipped** |
+| **BAN-4** | **Mega-Banner tiling** up to `4×` strips for text, images, and PDFs. | **Partial** (T-14). Text stops at `3×`; images and PDFs reach `4×`. |
+| **BAN-5** | **Optional cut marks** and registration ticks, with a toggle, for all Mega-Banners. | **Partial** (T-15). Text strips always get small seam ticks every 6"; images and PDFs get none; no toggle. |
+| **BAN-6** | Smart icon slots (left/right bookends with mirror, label badge) and freeform stickers on text, label, image, and PDF output, accepting sanitized SVG and PNG. | **Shipped** |
+
+### 4.2 Sheets & Labels
+
+| ID | Requirement | Status |
+| :--- | :--- | :--- |
+| **LAB-1** | Fan-fold printing with black mark or plain padding, `±10 mm` trim, page ranges, and reverse order. | **Shipped** |
+| **LAB-2** | Built-in label sizes plus saved custom presets (size, sensor, alignment, offset, darkness). | **Shipped** |
+| **LAB-3** | Crop presets (`Auto Smart`, full, halves, `Manual Box`), 90° rotation, `Crisp Barcode Mode`, alignment, and `±15 mm` nudge. | **Shipped** |
+| **LAB-4** | **Quick Label Maker** at native printer DPI: QR, Wi-Fi QR, Code-128, Storage Bin, Address. | **Shipped** |
+
+### 4.3 Preview, Icons & History
+
+| ID | Requirement | Status |
+| :--- | :--- | :--- |
+| **TONE-1** | Live 1-bit preview (`Floyd-Steinberg`, `Atkinson`, `Threshold`) with Auto Contrast, Remove Background (`0–50%`), Brightness (`-80..+80`), Contrast (`0.5–2.5×`), Threshold (`40..220`), Invert, and Mirror. | **Shipped** |
+| **ICON-1** | Local SVG/PNG picker and external icon plugins with Obtainium install links. Core never fetches from the network. See the [Icon Plugin Spec](docs/plugins/ICON_PLUGIN_SPEC.md). | **Shipped** |
+| **ICON-2** | Pass plugins only privacy-filtered context: never Wi-Fi passwords, personal addresses, or camera filenames. | **Shipped** |
+| **HIST-1** | Keep the last 10 jobs locally for one-tap reprinting. | **Shipped** |
+| **HIST-2** | A reprint reproduces the original output, including crop, tiling, tone, length, and icons. | **Partial** (T-4). Images/PDFs restore only file, media mode, profile, and copies; text and labels lose icons. |
+| **HIST-3** | A reprint whose source file is gone explains that and offers to choose the file again. | **Planned** (T-4) |
+
+---
+
+## 5. Printing Engine & Connections
+
+Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transports](docs/README.md#transport-specs), [devices](docs/README.md#device-definitions).
+
+| ID | Requirement | Status |
+| :--- | :--- | :--- |
+| **ENG-1** | Three protocol families behind `ThermalProtocolDriver`: `1F 11 + GS v 0`, ESC/POS raster, and BLE `51 78`, with per-printer overrides. | **Shipped** |
+| **ENG-2** | Bluetooth Classic SPP, BLE GATT, and USB-C OTG. | **Shipped** (USB not hardware-verified; see section 7) |
+| **ENG-3** | Bluetooth flow control, completion probes, length-scaled drain with **Finish Now**, and optional persistent sessions. | **Shipped** |
+| **ENG-4** | **Survive leaving the app.** Printing continues with the screen off, after switching apps, and after closing the app's screen, for the full job. | **Partial** (T-2). The job belongs to the screen's ViewModel, so closing it cancels the print; the wake lock expires after 25 minutes. |
+| **ENG-5** | Live progress notification with **Cancel**. | **Shipped** |
+| **ENG-6** | **Job queue.** One job prints at a time; later jobs wait visibly instead of being ignored. | **Planned** (T-3). One job runs at a time today and an extra in-app print request is ignored. |
+| **ENG-7** | Hardware status on request: battery, paper, cover, heat, and raw hex where supported. | **Shipped** |
+| **ENG-8** | Check status **before** a print and warn on paper-out, cover-open, or overheat, without blocking printers that do not reply. | **Planned** (T-16) |
+| **ENG-9** | Optional cooldown pauses. | **Partial** (T-17). Applies to banners only, not sheets or labels. |
+
+---
+
+## 6. Behaviour When Things Go Wrong
+
+### 6.1 Failures
+
+| Situation | Required behaviour | Status |
+| :--- | :--- | :--- |
+| Bluetooth off, permission denied, or no printer linked | Do not start; say what to fix and offer a way there. | **Partial** (T-18): shown as a status or log line only |
+| Connection drops mid-job | Stop, mark the Android job failed, say so, and keep the file for retry. Never resume silently mid-image. | **Shipped** |
+| Stale persistent session | Reconnect once, only if no bytes were sent. | **Shipped** |
+| Paper out, cover open, or overheat mid-job | Report it if the printer does; otherwise state only that data was sent. | **Planned** (T-16) |
+| Printer never confirms completion | Wait out the calculated drain, then finish. | **Shipped** |
+| Unreadable image or PDF | Show an error; do not feed paper. | **Shipped** |
+
+### 6.2 Known Job-Handling Defects
+1. A second system print job cancels the first job's Android record, and then receives the first job's progress updates.
+2. Cancelling from Android's print queue clears the staged job but does not stop a print already streaming.
+
+Both are tracked in T-3.
+
+---
+
+## 7. Hardware Verification
+
+"Verified" means a person printed on the real device and reported success. Passing unit tests is not hardware verification.
+
+| Printer | Bluetooth | USB-C OTG | Notes |
+| :--- | :--- | :--- | :--- |
+| **Phomemo wide-format** | **Works** (owner, 2026-12-23) | Not reported | Exact model and link type (Classic or BLE) to be recorded (T-1) |
+| **Core Innovations pocket printer** | **Works** (owner, 2026-12-23) | Not applicable per device spec | Exact model/revision and link type to be recorded (T-1) |
+| Generic ESC/POS 58 mm, 80 mm, 4" | Not reported | Not reported | Implemented from the protocol spec |
+| MX / GB / GT pocket BLE | Not reported | Not applicable per device spec | Implemented from the protocol spec |
+
+The owner also reports that Android integration works well on their Android tablet.
+
+---
+
+## 8. Non-Functional Requirements
+
+| ID | Requirement | Status |
+| :--- | :--- | :--- |
+| **NFR-1** | **Memory:** stream output in `256`-row bands, with peak band bitmaps under `4 MB` for a 32 ft wide banner. | **Shipped**; no automated memory test (T-22) |
+| **NFR-2** | **Offline:** no `INTERNET` permission. CI fails if it appears. | **Shipped** |
+| **NFR-3** | **Sensitive data:** Wi-Fi passwords are not written to history, and history is excluded from Android backup and device transfer. | **Planned** (T-5). Today label history stores Wi-Fi passwords and addresses unencrypted in app-private storage, and backup is enabled. |
+| **NFR-4** | **Android support:** `minSdk 26`, `targetSdk 34`, with Android 12+ Bluetooth and Android 13+ notification permissions. | **Shipped**; toolchain refresh planned (T-20) |
+| **NFR-5** | **Accessibility:** every control has a TalkBack label, targets are at least 48 dp, and the UI works at 200% font size. | **Planned** (T-21); not audited |
+| **NFR-6** | **Language:** English only for now. UI strings are in code, not string resources. | **Shipped** |
+| **NFR-7** | **Neutral branding:** no vendor names in templates, protocol labels, or help. | **Shipped**; enforced by tests |
+| **NFR-8** | **Updates:** releases share one signing key and upgrade in place, keeping saved printers. A release without signing secrets must fail. | **Partial** (T-6). It currently falls back to a debug key, which would break updates. |
+
+### Data Retention
+
+| Data | Kept where | Until |
+| :--- | :--- | :--- |
+| Printer profiles, settings, custom presets | App-private preferences | Removed by the user or app uninstalled |
+| Print history | App-private preferences | Last 10 jobs, or cleared by the user |
+| Staged and shared files | App cache | Pruned at 12 files / 64 MB, or cache cleared |
+| Diagnostic log | Memory, last 120 lines | App closes |
+
+---
+
+## 9. Quality Gates
+
+- **Tier 1: active in CI.** JVM unit tests, `lintDebug`, debug and release builds, and an APK check for no `INTERNET` permission and the required print, share, and plugin entries. Releases run unit tests, `apksigner verify`, and the permission check.
+- **Tier 2: planned (T-22).** Robolectric tests for image decoding, EXIF, renderer output and memory, and transport fakes.
+- **Tier 3: planned (T-22).** Emulator tests for setup, add/switch/remove, and Share.
+- **Hardware check.** Before a release that changes protocols, transports, or rendering, print on at least one affected real printer, or state in the release notes that this was not done.
+
+A requirement becomes **Shipped** only when its acceptance criteria are met, tests cover the testable parts, and help text and docs match.
+
+---
+
+## 10. Decisions
+
+**Proposed** decisions are working defaults the owner has not explicitly confirmed. Ask before doing work that would be costly to reverse.
+
+| ID | Decision | State |
+| :--- | :--- | :--- |
+| **D-1** | Claude and Antigravity both maintain this repository, sharing `AGENTS.md` and `TODO.md`. | Confirmed 2026-12-23 |
+| **D-2** | The owner is the primary user; public support is best effort. | Proposed |
+| **D-3** | Easy Mode and guided setup are still wanted. | Proposed |
+| **D-4** | Mega-Banner limit is `4×` everywhere, with a cut-mark toggle. | Proposed |
+| **D-5** | One job at a time with a visible queue, rather than printing to several printers at once. | Proposed |
+| **D-6** | Distribute through GitHub Releases and Obtainium only. | Proposed |
+| **D-7** | Do not store Wi-Fi passwords in history; ask again on reprint. | Proposed |
