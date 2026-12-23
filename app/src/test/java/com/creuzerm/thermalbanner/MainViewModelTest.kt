@@ -1,0 +1,185 @@
+package com.creuzerm.thermalbanner
+
+import android.Manifest
+import android.app.Application
+import android.bluetooth.BluetoothManager
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.creuzerm.thermalbanner.bluetooth.BtDeviceItem
+import com.creuzerm.thermalbanner.bluetooth.TransportMode
+import com.creuzerm.thermalbanner.data.PrinterPrefs
+import com.creuzerm.thermalbanner.protocol.DriverRegistry
+import com.creuzerm.thermalbanner.protocol.M832Protocol
+import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.render.TextPrintMode
+import com.creuzerm.thermalbanner.ui.EasyLabels
+import com.creuzerm.thermalbanner.ui.MainViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+@RunWith(AndroidJUnit4::class)
+class MainViewModelTest {
+
+    private lateinit var app: Application
+    private lateinit var vm: MainViewModel
+    private val settings get() = vm.uiState.value.settings
+    private val device = BtDeviceItem("My Printer", "00:11:22:33:44:55", isPaired = true, detectedProtocol = ProtocolFamily.ESC_POS_RASTER)
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        vm = MainViewModel(app)
+    }
+
+    private fun grantBluetooth() =
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+
+    private fun setBluetoothOn(on: Boolean) =
+        shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setEnabled(on)
+
+    @Test
+    fun advancedMode_togglesOnlyThatSettingAndIsSaved() {
+        vm.addPrinterFromTemplate(DriverRegistry.templates[1])
+        val before = settings
+        vm.setAdvancedMode(true)
+        assertEquals(before.copy(advancedMode = true), settings)
+        assertTrue(PrinterPrefs(app).load().advancedMode)
+        vm.setAdvancedMode(false)
+        assertEquals(before, settings)
+    }
+
+    @Test
+    fun addingATemplateThenTappingADevice_linksThemIntoOnePrinter() {
+        vm.addPrinterFromTemplate(DriverRegistry.templates[1])
+        assertFalse(settings.activePrinter!!.hasEndpoint)
+        vm.addOrSelectBluetoothDevice(device)
+        assertEquals(1, settings.savedPrinters.size)
+        assertEquals(device.address, settings.activePrinter!!.bluetoothMac)
+        assertTrue(settings.activePrinter!!.hasEndpoint)
+    }
+
+    @Test
+    fun tappingTheSameDeviceTwice_doesNotDuplicateIt() {
+        vm.addOrSelectBluetoothDevice(device)
+        vm.addOrSelectBluetoothDevice(device)
+        assertEquals(1, settings.savedPrinters.size)
+    }
+
+    @Test
+    fun aSecondDevice_isAddedWithoutTouchingTheFirst() {
+        vm.addOrSelectBluetoothDevice(device)
+        val first = settings.activePrinter!!
+        vm.addOrSelectBluetoothDevice(BtDeviceItem("Pocket", "00:11:22:33:44:66", true, ProtocolFamily.CAT_BLE_5178))
+        assertEquals(2, settings.savedPrinters.size)
+        assertEquals(first, settings.savedPrinters.first { it.id == first.id })
+        assertEquals(TransportMode.BLE_GATT, settings.activePrinter!!.transportMode)
+        vm.selectActivePrinter(first.id)
+        assertEquals(first.id, settings.activePrinter!!.id)
+    }
+
+    @Test
+    fun removingTheActivePrinter_movesToTheNextAndThenToNone() {
+        vm.addPrinterFromTemplate(DriverRegistry.templates[0])
+        vm.addPrinterFromTemplate(DriverRegistry.templates[1])
+        vm.deleteSavedPrinter(settings.activePrinterId!!)
+        assertEquals(1, settings.savedPrinters.size)
+        assertNotNull(settings.activePrinter)
+        vm.deleteSavedPrinter(settings.activePrinterId!!)
+        assertTrue(settings.savedPrinters.isEmpty())
+        assertNull(settings.activePrinter)
+        assertTrue(PrinterPrefs(app).load().savedPrinters.isEmpty())
+    }
+
+    @Test
+    fun changingPrinterLanguage_appliesMatchingDefaults() {
+        vm.addPrinterFromTemplate(DriverRegistry.templates[0])
+        for (family in ProtocolFamily.entries) {
+            vm.applyProtocolDefaultsToActivePrinter(family)
+            val active = settings.activePrinter!!
+            assertEquals(family.defaultDpi, active.dpi)
+            assertEquals(family.defaultHeadWidthDots, active.headWidthDots)
+            assertEquals(family.defaultHeadWidthDots, active.activeRollWidthDots)
+        }
+    }
+
+    @Test
+    fun customSizes_areClampedNamedSavedAndDeleted() {
+        vm.addCustomPreset("  ", 5f, 99_999f, M832Protocol.MediaCategory.LABEL, M832Protocol.MediaType.GAP_LABEL)
+        val preset = settings.customPresets.single()
+        assertEquals(15f, preset.widthMm)
+        assertEquals(9750f, preset.heightMm)
+        assertTrue(preset.name.isNotBlank())
+        vm.deleteCustomPreset(preset.id)
+        assertTrue(settings.customPresets.isEmpty())
+    }
+
+    @Test
+    fun sharedText_opensInTheChosenModeAndRemembersASwitch() {
+        vm.setSharedBannerText("Milk\nEggs")
+        assertEquals("Milk\nEggs", vm.uiState.value.textState.config.text)
+        assertEquals(TextPrintMode.BANNER, vm.uiState.value.textState.config.printMode)
+        vm.setTextPrintMode(TextPrintMode.NOTE)
+        assertEquals(TextPrintMode.NOTE, settings.sharedTextDefaultMode)
+        vm.setSharedBannerText("Again")
+        assertEquals(TextPrintMode.NOTE, vm.uiState.value.textState.config.printMode)
+    }
+
+    @Test
+    fun switchingModeOnTypedText_doesNotChangeTheShareDefault() {
+        vm.setTextPrintMode(TextPrintMode.NOTE)
+        assertEquals(TextPrintMode.BANNER, settings.sharedTextDefaultMode)
+    }
+
+    @Test
+    fun printing_isRecordedInHistoryAndCanBeCleared() {
+        vm.updateTextConfig { it.copy(text = "Hello\nWorld") }
+        vm.printTextBanner()
+        assertTrue(vm.uiState.value.history.single().title.contains("Hello"))
+        vm.clearHistory()
+        assertTrue(vm.uiState.value.history.isEmpty())
+    }
+
+    @Test
+    fun printingWithAnUnlinkedPrinter_saysSo() {
+        vm.addPrinterFromTemplate(DriverRegistry.templates[1])
+        vm.printTextBanner()
+        assertEquals("No printer linked", vm.uiState.value.printStatus.message)
+        assertFalse(vm.uiState.value.printStatus.isPrinting)
+    }
+
+    @Test
+    fun printingWithoutBluetoothPermission_showsAVisibleMessage() {
+        vm.addOrSelectBluetoothDevice(device)
+        vm.printTextBanner()
+        val message = vm.uiState.value.printStatus.message
+        assertEquals("Bluetooth permission needed", message)
+        assertTrue(EasyLabels.idleMessage(message)!!.contains("Allow"))
+    }
+
+    @Test
+    fun printingWithBluetoothOff_showsAVisibleMessage() {
+        grantBluetooth()
+        setBluetoothOn(false)
+        vm.addOrSelectBluetoothDevice(device)
+        vm.printTextBanner()
+        val message = vm.uiState.value.printStatus.message
+        assertEquals("Bluetooth is off", message)
+        assertTrue(EasyLabels.idleMessage(message)!!.contains("Turn it on"))
+    }
+
+    @Test
+    fun askingForTheSameTabTwice_isStillANewRequest() {
+        vm.requestTab(1)
+        val first = vm.uiState.value.tabRedirectNonce
+        vm.requestTab(1)
+        assertEquals(1, vm.uiState.value.requestedTab)
+        assertTrue(vm.uiState.value.tabRedirectNonce > first)
+    }
+}

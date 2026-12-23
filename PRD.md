@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — Thermal Banner Printer
 
-**Baseline:** v2.5.0, reviewed 2026-12-23 against the code. Outstanding work lives in [TODO.md](TODO.md); hardware, protocol, and transport details live in the [Driver Specs Index](docs/README.md).
+**Baseline:** v2.5.0 plus the unreleased Easy Mode work, reviewed 2026-12-23 against the code. Outstanding work lives in [TODO.md](TODO.md); hardware, protocol, and transport details live in the [Driver Specs Index](docs/README.md).
 
 **How to read this document.** Every requirement has a stable ID and a status. IDs are never reused or renumbered.
 
@@ -23,7 +23,8 @@ Manufacturer apps fail at this: they lock users inside a single-vendor app, forc
 
 ### 1.2 Users
 1. **Primary: the owner.** Prints from an Android tablet and other Android devices to several thermal printers of different brands.
-2. **Secondary: the public.** Anyone with a compatible printer who installs from GitHub or Obtainium. Support is best effort.
+2. **Family members, including early teens.** Use the same printers without knowing printing terms. Easy Mode and its help are written for them.
+3. **Secondary: the public.** Anyone with a compatible printer who installs from GitHub or Obtainium. Support is best effort.
 
 ### 1.3 Goals
 - Print from another app without exporting files or opening a vendor app.
@@ -51,19 +52,24 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 
 ### 2.1 Principles
 - **Print driver first:** printing from other apps is the primary path; setup exists to enable it.
-- **Easy by default, powerful on demand:** new users should see only printer, connection, paper, and darkness.
-- **Self-documenting:** every control explains what it does, when to change it, and gives an example.
+- **Easy by default, powerful on demand:** Easy Mode uses everyday words and hides technical settings; Advanced Mode keeps every control.
+- **One clear next step:** the **Print** button stays on screen and says what it will do, or what is missing.
+- **Teach the real word:** help explains in plain language first, then names the proper term and what it means.
+- **Self-documenting:** every control explains what it does. Advanced help adds when to change it and an example.
 
 ### 2.2 Setup & Printer Management
 
 | ID | Requirement | Status |
 | :--- | :--- | :--- |
-| **UX-1** | **Easy / Advanced Mode.** A persisted toggle, defaulting to Easy, that hides wire and transport settings. | **Planned** (T-10). All controls are always visible today. |
+| **UX-1** | **Easy / Advanced Mode.** A persisted toggle, defaulting to Easy, that hides wire and transport settings. | **Shipped**. Four tabs in Easy Mode; Advanced adds **Driver**. Switch from the top-bar `?` menu. |
 | **UX-2** | **Guided setup.** A checklist for permissions (in plain language), enabling the print driver with a live on/off indicator, and adding a printer. | **Partial** (T-11). Permission prompt and a link to Android print settings exist; the checklist and live indicator do not. |
 | **UX-3** | **Add printers** by Bluetooth/BLE scan, USB, or vendor-neutral Quick-Add templates, with defaults applied from the detected protocol family. | **Shipped** |
 | **UX-4** | **Save several printers and switch** between them from the top bar on any tab. | **Shipped** |
-| **UX-5** | **Remove a printer** with a confirmation prompt, reassigning the active printer. | **Partial** (T-12). Removal works but happens on one tap, without confirmation. |
+| **UX-5** | **Remove a printer** with a confirmation prompt, reassigning the active printer. | **Shipped** |
 | **UX-6** | **Test print:** 1.2" banner strip, label, and fan-fold calibration prints. | **Shipped** in the Printer tab; not yet offered during setup (T-11). |
+| **UX-7** | **Uncluttered tabs.** Print always visible, less-used options folded away, no duplicate controls, two columns on wide screens. | **Shipped** |
+
+**Acceptance: UX-7.** On a phone and a tablet, **Print** is visible on Banner, Pictures, and Labels without scrolling. No control appears twice on a screen. The highlighted size is always the size that prints.
 
 **Acceptance: UX-1.** On a fresh install no hex codes, UUIDs, byte timings, or bit order are visible; switching to Advanced reveals them; the choice survives restart; switching modes never changes saved printer values. Existing users keep their saved settings.
 
@@ -75,17 +81,18 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 
 | ID | Requirement | Status |
 | :--- | :--- | :--- |
-| **HELP-1** | Inline help text plus a tap-to-expand `?` with when-to-use guidance and a concrete example, sourced from the brand-free `FeatureHelpCatalog`. | **Shipped** |
-| **HELP-2** | Top-bar **App Navigation Guide** covering system Print, Share, and all five tabs with one-tap jumps. | **Shipped** |
-| **HELP-3** | Persisted **Show Inline Help Hints** toggle (default on). | **Shipped** |
+| **HELP-1** | A tap-to-expand `?` on each control: a plain explanation in Easy Mode, plus when-to-use guidance and an example in Advanced Mode, from the brand-free catalogs. | **Shipped** |
+| **HELP-2** | Top-bar guide to what is on each screen, with one-tap jumps, plus system Print and Share. | **Shipped** |
+| **HELP-3** | Persisted **Show tips** toggle (default on). | **Shipped** |
+| **HELP-4** | **Words to know.** Plain help names and defines the proper terms it uses, and a **Printing words, explained** list collects them. Copy is held to about an 8th-grade reading level by a test. | **Shipped** |
 
 **Required coverage**
 
 | App area | Controls that must have help |
 | :--- | :--- |
 | **Banner** | Print mode (`Banner` / `Note / Scroll`), shared-text default, `1-Bit Preview`, `Mirror`, `Invert`, Note size (`8–48 pt`), alignment, line spacing, Mega-Banner strips, letter styles, fonts, borders, length |
-| **Docs** | Media mode, sheet/label sizes and sensors, Quick Toggles, Crop presets, `Crisp Barcode Mode`, Fit mode, Content Scale, Page Range, Reverse Order, Auto-Rotate, Mega-Banner, Seamless PDF stitch, length, Copies, tone controls |
-| **Maker** | Templates, label size, Wi-Fi security, border, copies |
+| **Pictures** | Media mode, sheet/label sizes and sensors, Quick Toggles, Crop presets, `Crisp Barcode Mode`, Fit mode, Content Scale, Page Range, Reverse Order, Auto-Rotate, Mega-Banner, Seamless PDF stitch, length, Copies, tone controls |
+| **Labels** | Templates, label size, Wi-Fi security, border, copies |
 | **Icons & stickers** | Bookends with mirror, label badge, stickers (`X`/`Y`/size/rotation), Icon Add-Ons |
 | **Printer / Driver** | Saved printers, templates, discovery, print driver link, custom presets, roll width, alignment/offset/post-feed, fan-fold trim, darkness, dither, block mode, cooldown, pacing, tear-off feed, calibration, recent jobs, diagnostic log |
 
@@ -113,7 +120,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **PRINT-1** | Publish all saved and detected Bluetooth/USB printers to Android's Print dialog, each with its own DPI and paper sizes. | **Shipped** |
 | **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. | **Shipped** |
 | **PRINT-3** | Stage the PDF safely, then open the app, with a tap-to-open notification when Android blocks the launch. | **Shipped** |
-| **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the full Docs tab with the job loaded. |
+| **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the Pictures tab with the job loaded. |
 | **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3). See 6.2. |
 | **PRINT-6** | Accept `image/*`, `application/pdf`, and `text/plain` from the Share sheet uncropped, plus PDFs via **Open with**. Shared text opens in the remembered Banner or Note / Scroll mode. | **Shipped** |
 | **PRINT-7** | Keep staged and shared files in the bounded `PrintMediaCache` (12 files / 64 MB) for repeat prints and tweaks. | **Shipped** |
@@ -183,7 +190,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 
 | Situation | Required behaviour | Status |
 | :--- | :--- | :--- |
-| Bluetooth off, permission denied, or no printer linked | Do not start; say what to fix and offer a way there. | **Partial** (T-18): shown as a status or log line only |
+| Bluetooth off, permission denied, or no printer linked | Do not start; say what to fix and offer a way there. | **Partial** (T-18): **Print** says what is wrong; missing permission and missing printer have a button, Bluetooth off does not |
 | Connection drops mid-job | Stop, mark the Android job failed, say so, and keep the file for retry. Never resume silently mid-image. | **Shipped** |
 | Stale persistent session | Reconnect once, only if no bytes were sent. | **Shipped** |
 | Paper out, cover open, or overheat mid-job | Report it if the printer does; otherwise state only that data was sent. | **Planned** (T-16) |
@@ -239,8 +246,8 @@ The owner also reports that Android integration works well on their Android tabl
 
 ## 9. Quality Gates
 
-- **Tier 1: active in CI.** JVM unit tests, `lintDebug`, debug and release builds, and an APK check for no `INTERNET` permission and the required print, share, and plugin entries. Releases run unit tests, `apksigner verify`, and the permission check.
-- **Tier 2: planned (T-22).** Robolectric tests for image decoding, EXIF, renderer output and memory, and transport fakes.
+- **Tier 1: active in CI.** JVM unit tests, including Robolectric tests that check real pixels, saved settings, the ViewModel, sharing into the app, and Compose screens; a coverage report and screen pictures attached to each run; `lintDebug`, debug and release builds, and an APK check for no `INTERNET` permission and the required print, share, and plugin entries. Releases run unit tests, `apksigner verify`, and the permission check.
+- **Tier 2: planned (T-22).** Fake Bluetooth/USB transports, the system print service and its job bridge, PDF rendering, icon import, and renderer memory.
 - **Tier 3: planned (T-22).** Emulator tests for setup, add/switch/remove, and Share.
 - **Hardware check.** Before a release that changes protocols, transports, or rendering, print on at least one affected real printer, or state in the release notes that this was not done.
 
@@ -256,7 +263,7 @@ A requirement becomes **Shipped** only when its acceptance criteria are met, tes
 | :--- | :--- | :--- |
 | **D-1** | Claude and Antigravity both maintain this repository, sharing `AGENTS.md` and `TODO.md`. | Confirmed 2026-12-23 |
 | **D-2** | The owner is the primary user; public support is best effort. | Proposed |
-| **D-3** | Easy Mode and guided setup are still wanted. | Proposed |
+| **D-3** | Easy Mode and plain-language help for early teens are wanted. | Confirmed 2026-12-23 (guided setup, T-11, still Proposed) |
 | **D-4** | Mega-Banner limit is `4×` everywhere, with a cut-mark toggle. | Proposed |
 | **D-5** | One job at a time with a visible queue, rather than printing to several printers at once. | Proposed |
 | **D-6** | Distribute through GitHub Releases and Obtainium only. | Proposed |

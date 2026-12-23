@@ -1,4 +1,5 @@
 import java.io.File
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 
 plugins {
     id("com.android.application")
@@ -58,6 +59,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            enableUnitTestCoverage = true
         }
         release {
             isMinifyEnabled = false
@@ -86,8 +88,22 @@ android {
         compose = true
     }
 
+    testCoverage {
+        jacocoVersion = "0.8.12"
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric tests need the merged manifest and resources.
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            test.maxHeapSize = "2g"
+            test.extensions.findByType(JacocoTaskExtension::class.java)?.apply {
+                // Robolectric loads classes without a code source; count them, but not JDK internals.
+                isIncludeNoLocationClasses = true
+                excludes = listOf("jdk.internal.*")
+            }
+        }
     }
 }
 
@@ -109,5 +125,12 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.test:core-ktx:1.6.1")
+    testImplementation("androidx.test.ext:junit-ktx:1.2.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

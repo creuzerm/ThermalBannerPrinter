@@ -14,6 +14,8 @@
 - Generic multi-printer thermal print driver (`PrintService` + utility app, `com.creuzerm.thermalbanner`).
 - Keep vendor/brand trademarks out of shipped Quick-Add templates (`DriverRegistry`), `ProtocolFamily` display labels, UI badges, and default printer lists; restrict compatibility notes to `README.md`, `docs/` driver specs, and internal Bluetooth/USB detection tables (enforced by `TransportAndProfileTddTest`).
 - Keep all feature/option help text in vendor-neutral `FeatureHelpCatalog` (`ui/FeatureHelpCatalog.kt`), verified for 100% topic coverage and brand-free copy by `FeatureHelpCatalogTddTest`.
+- Easy Mode (the default) is for early teens: everyday words from `EasyLabels` and `PlainLanguageHelp`, no hex, protocol names, or byte counts. Every `HelpTopicId` needs a plain entry; proper terms go in `GlossaryTerm`. Advanced Mode must keep every technical control. Enforced by `EasyModeAndPlainHelpTddTest` and `EasyModeUiTest`.
+- Screens and print jobs must pick paper sizes through `resolveSelected`, so the highlighted size is the one that prints.
 - Ship zero pre-populated personal printers in default app state.
 
 ## System `PrintService` Handoff & Main-Thread Rule
@@ -46,6 +48,7 @@
 - Keep privacy-safe `EXTRA_CONTEXT_TEXT` context extraction (`IconPluginContract.extractBannerContextText`, `extractLabelContextText`, `extractMediaContextText`—never passing Wi-Fi passwords, personal street addresses, or generic camera filenames) covered in `IconContextSeedingTddTest`.
 
 ## Verification & Obtainium Release Pipeline
+- For a bug, first write a test that fails because of it. For screen changes, also look at the pictures in `app/build/ui-screenshots/`.
 - Verify changes with `clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped), using `.\gradlew.bat` on Windows or `./gradlew` on Linux/macOS. If the Android SDK is unavailable, say so and rely on CI rather than claiming a local pass.
 - **When to Cut a Release (`v*` Tag):** Any commit since the latest `v*` tag that modifies shipped APK behavior (`app/src/main/`, `AndroidManifest.xml`, `build.gradle.kts`, or signing config) warrants a new annotated `v*` SemVer tag (`vX.Y.Z+1` patch for fixes/refactors, `vX.Y+1.0` minor for features) so Obtainium delivers the update. Docs, PRD, tests, and CI-only commits (`docs/`, `PRD.md`, `TODO.md`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `app/src/test/`, `.github/workflows/`) do not require a release on their own.
 - Annotated `v*` tags trigger `.github/workflows/release.yml`, signing the release APK with repository `ANDROID_KEYSTORE_*` secrets backed by a persistent PKCS12 keystore stored **outside** the repository (never commit keystores or credential files).

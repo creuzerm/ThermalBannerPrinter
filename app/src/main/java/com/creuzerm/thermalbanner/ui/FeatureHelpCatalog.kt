@@ -111,11 +111,15 @@ data class FeatureHelpEntry(
     val example: String
 )
 
+/** Position of the Driver tab, which is only shown in Advanced Mode. */
+const val DRIVER_TAB_INDEX = 4
+
 data class AppGuideSection(
     val tabIndex: Int?,
     val tabLabel: String,
     val headline: String,
-    val description: String
+    val description: String,
+    val plainTopic: HelpTopicId
 )
 
 object FeatureHelpCatalog {
@@ -125,37 +129,43 @@ object FeatureHelpCatalog {
             tabIndex = null,
             tabLabel = "System Print & Share",
             headline = "Print from Chrome, Gmail, Photos, or PDFs",
-            description = "Enable 'Thermal Banner Printer Driver' in Android Printing Settings to print from other apps, or use Android Share to send uncropped panoramas, PDFs, or text directly into this app."
+            description = "Enable 'Thermal Banner Printer Driver' in Android Printing Settings to print from other apps, or use Android Share to send uncropped panoramas, PDFs, or text directly into this app.",
+            plainTopic = HelpTopicId.DRIVER_SYSTEM_PRINT
         ),
         AppGuideSection(
             tabIndex = 0,
             tabLabel = "Banner",
             headline = "Text Banners & Upright Notes",
-            description = "Create rotated horizontal party/sign banners up to 32 ft (or 1x-3x Mega-Banners) and upright wrapped Notes/checklists with optional icons and stickers."
+            description = "Create rotated horizontal party/sign banners up to 32 ft (or 1x-3x Mega-Banners) and upright wrapped Notes/checklists with optional icons and stickers.",
+            plainTopic = HelpTopicId.TAB_BANNER
         ),
         AppGuideSection(
             tabIndex = 1,
-            tabLabel = "Docs",
+            tabLabel = "Pictures",
             headline = "Images, PDFs, Fan-Fold & Shipping Labels",
-            description = "Pick or receive photos and PDFs, switch between Continuous Banner Roll, Fan-Fold Sheet, and 4x6 Labels, crop/scale, clean backgrounds, and preview exact 1-bit dots."
+            description = "Pick or receive photos and PDFs, switch between Continuous Banner Roll, Fan-Fold Sheet, and 4x6 Labels, crop/scale, clean backgrounds, and preview exact 1-bit dots.",
+            plainTopic = HelpTopicId.TAB_DOCS
         ),
         AppGuideSection(
             tabIndex = 2,
-            tabLabel = "Maker",
+            tabLabel = "Labels",
             headline = "Quick QR, Wi-Fi, Barcode & Bin Labels",
-            description = "Generate crisp native-DPI QR codes, Wi-Fi guest login stickers, Code-128 barcodes, storage bin tags, and return/recipient address labels offline."
+            description = "Generate crisp native-DPI QR codes, Wi-Fi guest login stickers, Code-128 barcodes, storage bin tags, and return/recipient address labels offline.",
+            plainTopic = HelpTopicId.TAB_MAKER
         ),
         AppGuideSection(
             tabIndex = 3,
             tabLabel = "Printer",
             headline = "Saved Printers, Discovery & Diagnostics",
-            description = "Add multiple printers, pair Bluetooth or USB-C OTG devices, tune wire protocol/DPI/drain settings, run calibration strips, check hardware status, and reprint history."
+            description = "Add multiple printers, pair Bluetooth or USB-C OTG devices, tune wire protocol/DPI/drain settings, run calibration strips, check hardware status, and reprint history.",
+            plainTopic = HelpTopicId.TAB_PRINTER
         ),
         AppGuideSection(
             tabIndex = 4,
             tabLabel = "Driver",
             headline = "Print Quality, Paper Width & Calibration",
-            description = "Enable Android System Print, create custom mm label sizes, adjust darkness, dithering, block mode, label alignment/offset, thermal cooldowns, and pacing."
+            description = "Enable Android System Print, create custom mm label sizes, adjust darkness, dithering, block mode, label alignment/offset, thermal cooldowns, and pacing.",
+            plainTopic = HelpTopicId.TAB_DRIVER
         )
     )
 
@@ -179,7 +189,7 @@ object FeatureHelpCatalog {
             id = HelpTopicId.TAB_MAKER,
             title = "Quick Label Maker",
             summary = "Create sharp native-DPI QR codes, Wi-Fi cards, Code-128 barcodes, bin tags, and address labels.",
-            whenToUse = "Use Maker whenever you want crisp machine-scannable codes or tidy storage labels without designing an image.",
+            whenToUse = "Use Labels whenever you want crisp machine-scannable codes or tidy storage labels without designing an image.",
             example = "Pick Wi-Fi QR, enter your guest network name and password, and stick it near your router."
         ),
         FeatureHelpEntry(
@@ -194,7 +204,7 @@ object FeatureHelpCatalog {
             title = "Driver & Print Tuning",
             summary = "Configure Android System Print, custom label dimensions, darkness, dithering, offsets, and timing.",
             whenToUse = "Visit Driver to enable printing from Chrome/Gmail/Photos, save custom label sizes, or tune print quality.",
-            example = "Create a 50x30 mm Custom Label Preset so it appears both inside Maker/Docs and in Android's Print dialog."
+            example = "Create a 50x30 mm Custom Label Preset so it appears both in the Labels and Pictures tabs and in Android's Print dialog."
         ),
 
         // Banner & Note Studio
@@ -409,7 +419,7 @@ object FeatureHelpCatalog {
             id = HelpTopicId.MAKER_TEMPLATE,
             title = "Label Template",
             summary = "Chooses between QR + Text, Wi-Fi QR, Code-128 Barcode, Storage Bin, and Address layouts.",
-            whenToUse = "Pick the layout that matches your task—Maker scales typography and codes to your printer's exact DPI.",
+            whenToUse = "Pick the layout that matches your task; the app scales typography and codes to your printer's exact DPI.",
             example = "Use Storage Bin for clear bin numbers with an optional inventory URL QR code."
         ),
         FeatureHelpEntry(
@@ -624,7 +634,7 @@ object FeatureHelpCatalog {
         FeatureHelpEntry(
             id = HelpTopicId.DRIVER_HELP_HINTS,
             title = "Show Inline Help Hints",
-            summary = "Displays concise explanations under tabs and controls across the app (you can still tap ? anytime).",
+            summary = "Shows a tip on each tab and, in Advanced Mode, a short explanation under every control (tap ? anytime).",
             whenToUse = "Keep ON while learning the app or tuning a new printer; turn OFF for a tighter, minimal layout.",
             example = "Toggle OFF once your printers are calibrated and you want fewer lines on screen."
         ),

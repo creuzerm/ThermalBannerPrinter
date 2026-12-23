@@ -13,7 +13,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | ID | Item |
 | :--- | :--- |
 | **T-1** | Record the exact Phomemo and Core Innovations models tested, whether each used Classic Bluetooth or BLE, and whether USB has been tried (PRD section 7). |
-| **T-9** | Confirm or change the **Proposed** decisions D-2 to D-7 (PRD section 10). |
+| **T-9** | Confirm or change the **Proposed** decisions D-2 and D-4 to D-7 (PRD section 10). |
 
 ## Now: reliability & privacy
 
@@ -29,16 +29,12 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
-| **T-12** | Confirm before removing a saved printer. | UX-5 | `claude` / `claude/serene-goodall-us4oy0` |
-| **T-10** | Easy / Advanced Mode toggle, defaulting to Easy. | UX-1 | `claude` / `claude/serene-goodall-us4oy0` |
 | **T-11** | Guided setup checklist with live driver status and a test print. | UX-2, UX-6 | — |
 | **T-13** | Focused preview sheet for jobs arriving from Android Print. | PRINT-4 | — |
 | **T-14** | Raise text Mega-Banners from `3×` to `4×`. | BAN-4 | — |
 | **T-15** | Cut-mark toggle for text, image, and PDF Mega-Banners. | BAN-5 | — |
 | **T-16** | Check printer status before printing and report mid-job faults. | ENG-8 | — |
-| **T-18** | Offer a direct fix when Bluetooth is off, permission is denied, or no printer is linked. | 6.1 | — |
-| **T-24** | Plain-language contextual help aimed at early teens, alongside the proper terms, plus a word list. | HELP-1, HELP-4 | `claude` / `claude/serene-goodall-us4oy0` |
-| **T-25** | Declutter the tabs: keep **Print** always visible, fold away less-used options, remove duplicated controls, use tablet width. | UX-7 | `claude` / `claude/serene-goodall-us4oy0` |
+| **T-18** | Add a one-tap way to turn Bluetooth on from the "Bluetooth is off" message (missing permission and missing printer already have buttons). | 6.1 | — |
 
 ## Check & fix
 
@@ -55,9 +51,10 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | :--- | :--- | :--- | :--- |
 | **T-20** | Update Android SDK, Gradle plugin, Kotlin, and libraries; consider Dependabot and pinning GitHub Actions to commit SHAs. | NFR-4 | — |
 | **T-21** | Accessibility pass: TalkBack, touch targets, large fonts. | NFR-5 | — |
-| **T-22** | Add Tier 2 (Robolectric) and Tier 3 (emulator) tests. | Section 9 | — |
+| **T-22** | Test what is still uncovered: fake Bluetooth/USB transports, `ThermalPrintService` and its bridge, PDF rendering, icon import, memory, and emulator tests for setup and Share. Line coverage is about 62%; `ThermalBluetoothTransport` is about 5%. | Section 9 | — |
 | **T-23** | Split `ThermalBannerApp.kt` (3,100+ lines) by tab and `MainViewModel.kt` (2,300+) by responsibility. Claim this alone: it conflicts with most other work. | — | — |
 
 ## Done
 
 - 2026-12-23 (`claude`): Reviewed the PRD against v2.5.0, added statuses and acceptance criteria, created this list, and set up shared agent instructions.
+- 2026-12-23 (`claude`): Easy / Advanced Mode, plain-language help with a word list, and decluttered tabs (was T-10, T-12, T-24, T-25). Added Robolectric and Compose screen tests, a coverage report, and screen pictures in CI. Bugs found and fixed: Print did nothing visible when Bluetooth was off or not allowed; cropped pictures and PDFs could print the cropped-away part in the margins; no label size was highlighted on small printers. Not yet tried on a real device or printer.

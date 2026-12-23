@@ -11,6 +11,12 @@ Requirements and their status are in [PRD.md](PRD.md), and open work is in [TODO
    ```bash
    ./gradlew testDebugUnitTest
    ```
+   Robolectric runs Android code (drawing, settings, Compose screens) on your computer, so no device is needed. Its first run downloads an Android image.
+   - **Bug fix:** write a test that fails because of the bug, watch it fail, then fix it.
+   - **Drawing or printing:** check real pixels or exact bytes (`RenderedOutputTest`, `PictureAndIconOutputTest`), not only the maths.
+   - **Screens:** test what a person sees and taps (`EasyModeUiTest`), then look at the pictures it saves in `app/build/ui-screenshots/`.
+   - **Help or labels:** add a `PlainLanguageHelp` entry in everyday words, plus a `GlossaryTerm` for each proper term it teaches. `EasyModeAndPlainHelpTddTest` checks coverage and reading level.
+   - **Coverage:** `./gradlew createDebugUnitTestCoverageReport` writes to `app/build/reports/coverage/`. Use it to find untested behaviour, not as a score.
 3. Implement the minimal clean change until all tests pass.
 4. Build the APK to verify compilation and Android resources:
    ```bash

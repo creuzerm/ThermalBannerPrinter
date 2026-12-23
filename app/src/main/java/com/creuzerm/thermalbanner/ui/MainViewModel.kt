@@ -36,6 +36,7 @@ import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.protocol.resolveSelected
 import com.creuzerm.thermalbanner.render.BandSource
 import com.creuzerm.thermalbanner.render.BannerBorderStyle
 import com.creuzerm.thermalbanner.render.BannerFont
@@ -696,6 +697,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAdvancedMode(enabled: Boolean) {
+        _uiState.update { state ->
+            val next = state.settings.copy(advancedMode = enabled)
+            prefs.save(next)
+            state.copy(settings = next)
+        }
+    }
+
     fun updateTextConfig(transform: (TextBannerConfig) -> TextBannerConfig) {
         _uiState.update { state ->
             state.copy(textState = state.textState.copy(config = transform(state.textState.config)))
@@ -1169,10 +1178,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (custom != null) {
             return PageGeometry.fromCustomPreset(custom, dpi, headDots)
         }
-        val capProfiles = settings.effectiveCapabilities.paperProfiles
-        val capMatch = media.selectedProfileId?.let { id -> capProfiles.firstOrNull { it.id == id } }
-            ?: capProfiles.firstOrNull { it.id == media.selectedProfile.name }
-            ?: capProfiles.firstOrNull { it.category == media.printMode }
+        val capMatch = settings.effectiveCapabilities.paperProfiles
+            .resolveSelected(media.printMode, media.selectedProfileId, media.selectedProfile.name)
         return if (capMatch != null) {
             PageGeometry.fromProfileOption(capMatch)
         } else {
@@ -1189,11 +1196,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (custom != null) {
             return PageGeometry.fromCustomPreset(custom, dpi, headDots)
         }
-        val capProfiles = settings.effectiveCapabilities.paperProfiles
-            .filter { it.category == M832Protocol.MediaCategory.LABEL }
-        val capMatch = lm.selectedProfileId?.let { id -> capProfiles.firstOrNull { it.id == id } }
-            ?: capProfiles.firstOrNull { it.id == lm.selectedProfile.name }
-            ?: capProfiles.firstOrNull()
+        val capMatch = settings.effectiveCapabilities.paperProfiles
+            .resolveSelected(M832Protocol.MediaCategory.LABEL, lm.selectedProfileId, lm.selectedProfile.name)
         return if (capMatch != null) {
             PageGeometry.fromProfileOption(capMatch)
         } else {
@@ -2307,10 +2311,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!transport.hasConnectPermission()) {
             appendLog("Bluetooth Connect permission is required.")
+            _uiState.update { it.copy(printStatus = PrintStatus(message = "Bluetooth permission needed")) }
             return false
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Bluetooth is turned off.")
+            _uiState.update { it.copy(printStatus = PrintStatus(message = "Bluetooth is off")) }
             return false
         }
         return true

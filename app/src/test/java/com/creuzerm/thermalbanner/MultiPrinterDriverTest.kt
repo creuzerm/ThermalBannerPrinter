@@ -11,6 +11,7 @@ import com.creuzerm.thermalbanner.protocol.EscPosRasterDriver
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.PhomemoM832Driver
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.protocol.resolveSelected
 import com.creuzerm.thermalbanner.protocol.StreamingMonochromeEncoder
 import com.creuzerm.thermalbanner.render.computeLabelPlacement
 import kotlinx.coroutines.runBlocking
@@ -279,5 +280,20 @@ class MultiPrinterDriverTest {
         assertEquals(384, place203.outputWidthDots)
         // (384 - 200) / 2 + 203 = 92 + 203 = 295
         assertEquals(295, place203.originX)
+    }
+
+    @Test
+    fun resolveSelected_neverPicksASizeFromAnotherPaperTypeAndAlwaysPicksOneThatFits() {
+        for (template in DriverRegistry.templates) {
+            val sizes = DriverRegistry.driverFor(template.protocolFamily)
+                .capabilitiesFor(template.dpi, template.headWidthDots).paperProfiles
+            val labels = sizes.filter { it.category == M832Protocol.MediaCategory.LABEL }
+            for (size in labels) {
+                assertEquals(size, sizes.resolveSelected(M832Protocol.MediaCategory.LABEL, size.id, "LABEL_4X6"))
+            }
+            val fallback = sizes.resolveSelected(M832Protocol.MediaCategory.LABEL, "NOT_ON_THIS_PRINTER", "NOR_THIS")
+            assertEquals(template.id, labels.firstOrNull(), fallback)
+        }
+        assertEquals(null, emptyList<com.creuzerm.thermalbanner.protocol.PaperProfileOption>().resolveSelected(M832Protocol.MediaCategory.LABEL, null, "X"))
     }
 }

@@ -71,7 +71,7 @@ See [PRD.md](PRD.md) for product requirements and what is shipped or planned, [T
 - **Banner & Label Icons + Plugin Add-Ons:** Smart flanking bookend slots (with horizontal mirror) on Text Banners, badge slots on Quick Labels, and shared Sticker Overlays across Text, Label, and Image/PDF Banners. Supports local SVG/PNG file picking (`ACTION_OPEN_DOCUMENT`) plus an open `<queries>` / `ContentProvider` / `ACTION_PICK_ICON` plugin contract (passing privacy-filtered banner, label, or media context via `EXTRA_CONTEXT_TEXT`) with one-click Obtainium installation for the optional [ThermalBannerIcons](https://github.com/creuzerm/ThermalBannerIcons) companion (`35,681` icons + optional local AI printability check & theme search), while keeping the core driver 100% offline (`zero INTERNET`).
 - **Smart Bluetooth Drain, Flow Control & Persistent Sessions:** Honors `0xAE` BLE pause/resume flow control, sends protocol completion probes (`GS r 1`, `0xA3`, `1F 11 11`) to finish early once a printer confirms buffer drain, auto-scales drain time by physical print length (up to `600 s`) with a live countdown and **Finish Now** override, and supports optional **Keep Bluetooth Connected** idle-timeout sessions (`1–15 min`).
 - **Live 1-Bit Thermal Preview & Diagnostics:** **Floyd-Steinberg**, **Atkinson**, and **Hard B&W Threshold** dithering with one-tap **Auto Contrast**, **Remove Background** (`0%–50%` gray white-clip to pure white), **Brightness**, **Contrast**, **Threshold**, **Invert**, and **Horizontal Mirror**, multi-copy support across Banner Roll, Fan-Fold, and Label modes, bounded local caching (`PrintMediaCache`) of staged/shared media for repeat printing and history reprints, pre-print hardware status polling, 1.2" calibration strips, thermal cooldown pacing, Foreground Service + Wake Lock, and recent job re-printing.
-- **Built-In Feature Help & Quick Navigation Guide:** Concise inline help summaries across every tab and option, tap-to-expand `?` tips with trigger conditions and concrete examples (`FeatureHelpCatalog`), a top-bar `?` **App Navigation Guide** with direct tab jumps, and a persisted **Show Inline Help Hints** toggle.
+- **Easy Mode & Plain-Language Help:** Starts in **Easy Mode** with four tabs (**Banner**, **Pictures**, **Labels**, **Printer**), everyday words, and an always-visible **Print** button. Tap any `?` for a plain explanation that also teaches the proper term, or open **Printing words, explained**. **Advanced Mode** (top-bar `?` menu) adds the **Driver** tab and every technical control, with detailed help.
 
 ---
 
@@ -133,7 +133,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - **[Release APK (Obtainium)](.github/workflows/release.yml):** Runs on `v*` tags (or manual dispatch), enforces the `./gradlew testDebugUnitTest` TDD gate, stamps `versionName` / monotonic `versionCode` from the tag, builds `assembleRelease`, and creates a GitHub Release with `ThermalBannerPrinter-vX.Y.Z.apk` and its `.sha256` checksum.
 
 ### 4. Enable the System Print Service (Optional)
-1. Open **Android Settings → Connected devices → Connection preferences → Printing** (or tap **Open Android Print Settings** in the app's **Driver** tab).
+1. Open **Android Settings → Connected devices → Connection preferences → Printing** (or tap **Open Android Print Settings** in the app's **Printer** tab).
 2. Enable **Thermal Banner Printer Driver**.
 3. Saved Bluetooth and USB printers appear automatically in the Android print dialog.
 
