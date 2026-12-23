@@ -204,8 +204,8 @@ Both are tracked in T-3.
 
 | Printer | Bluetooth | USB-C OTG | Notes |
 | :--- | :--- | :--- | :--- |
-| **Phomemo wide-format** | **Works** (owner, 2026-12-23) | Not reported | Exact model and link type (Classic or BLE) to be recorded (T-1) |
-| **Core Innovations pocket printer** | **Works** (owner, 2026-12-23) | Not applicable per device spec | Exact model/revision and link type to be recorded (T-1) |
+| **Phomemo** (model not recorded) | **Works** (owner, 2026-12-23) | Not reported | Exact model and link type (Classic or BLE) to be recorded (T-1) |
+| **Core Innovations** (model not recorded) | **Works** (owner, 2026-12-23) | Not applicable per device spec | Exact model/revision and link type to be recorded (T-1) |
 | Generic ESC/POS 58 mm, 80 mm, 4" | Not reported | Not reported | Implemented from the protocol spec |
 | MX / GB / GT pocket BLE | Not reported | Not applicable per device spec | Implemented from the protocol spec |
 
