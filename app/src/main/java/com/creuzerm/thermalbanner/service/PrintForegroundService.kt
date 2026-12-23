@@ -11,21 +11,21 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.creuzerm.thermalbanner.MainActivity
 
-object PrintExecutionHost {
-    @Volatile
-    var onCancelRequested: (() -> Unit)? = null
-}
-
 /**
  * Foreground service + partial wake lock so long 10-32 ft banner prints over Bluetooth/USB
- * continue uninterrupted when the user locks the screen or switches apps.
+ * continue uninterrupted when the user locks the screen, switches apps, or closes the app's screen.
+ * The print itself belongs to [PrintExecutionHost].
  */
 class PrintForegroundService : Service() {
 
+    private data class Shown(val title: String, val percent: Int, val detail: String?)
+
     private var wakeLock: PowerManager.WakeLock? = null
+    private var lastKeptAwakeAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,41 +35,60 @@ class PrintForegroundService : Service() {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ThermalBanner:PrintWakeLock")?.apply {
             setReferenceCounted(false)
-            runCatching { acquire(25 * 60 * 1000L) }
         }
+        keepAwake()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            PrintExecutionHost.onCancelRequested?.invoke()
+            PrintExecutionHost.get(this).cancelPrint()
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Printing to Thermal Printer"
-        val progress = intent?.getIntExtra(EXTRA_PROGRESS, 0) ?: 0
-        val detail = intent?.getStringExtra(EXTRA_DETAIL)
-        val notification = buildNotification(title, progress, detail)
-
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+        synchronized(lock) {
+            val notification = buildNotification(shown ?: Shown("Printing to Thermal Printer", 0, null))
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
             }
+            starting = false
+            if (shown == null) stopSelf() else running = this
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        synchronized(lock) { if (running === this) running = null }
         runCatching {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         }
         super.onDestroy()
+    }
+
+    /**
+     * Holds the CPU for the next [WAKE_LOCK_MS]. Every progress update renews it, so it lasts as long
+     * as the print does, but a print that hangs cannot drain the battery for ever.
+     */
+    private fun keepAwake() {
+        val now = SystemClock.elapsedRealtime()
+        if (lastKeptAwakeAt != 0L && now - lastKeptAwakeAt < WAKE_LOCK_RENEW_MS) return
+        lastKeptAwakeAt = now
+        runCatching { wakeLock?.acquire(WAKE_LOCK_MS) }
+    }
+
+    private fun showUpdate(next: Shown) {
+        runCatching {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                ?.notify(NOTIFICATION_ID, buildNotification(next))
+        }
     }
 
     private fun ensureChannel() {
@@ -87,7 +106,8 @@ class PrintForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(title: String, progressPercent: Int, detailText: String? = null): Notification {
+    private fun buildNotification(content: Shown): Notification {
+        val (title, progressPercent, detailText) = content
         val openIntent = PendingIntent.getActivity(
             this,
             0,
@@ -120,31 +140,49 @@ class PrintForegroundService : Service() {
         private const val CHANNEL_ID = "thermal_print_jobs"
         private const val NOTIFICATION_ID = 8321
         private const val ACTION_CANCEL = "com.creuzerm.thermalbanner.CANCEL_PRINT"
-        private const val EXTRA_TITLE = "title"
-        private const val EXTRA_PROGRESS = "progress"
-        private const val EXTRA_DETAIL = "detail"
+        private const val WAKE_LOCK_MS = 25 * 60 * 1000L
+        private const val WAKE_LOCK_RENEW_MS = 60 * 1000L
 
+        private val lock = Any()
+        private var running: PrintForegroundService? = null
+        private var starting = false
+        private var shown: Shown? = null
+
+        /**
+         * Starts the service, or updates its notification if it is already up. Android may refuse to
+         * start a service once the app's screen is closed, so updates never go through a new start.
+         */
         fun startOrUpdate(
             context: Context,
             title: String,
             progressFraction: Float,
             detailText: String? = null
         ) {
-            val intent = Intent(context, PrintForegroundService::class.java).apply {
-                putExtra(EXTRA_TITLE, title)
-                putExtra(EXTRA_PROGRESS, (progressFraction * 100f).toInt().coerceIn(0, 100))
-                if (detailText != null) {
-                    putExtra(EXTRA_DETAIL, detailText)
+            val next = Shown(title, (progressFraction * 100f).toInt().coerceIn(0, 100), detailText)
+            synchronized(lock) {
+                val changed = next != shown
+                shown = next
+                val service = running
+                if (service != null) {
+                    service.keepAwake()
+                    if (changed) service.showUpdate(next)
+                } else if (!starting) {
+                    starting = runCatching {
+                        context.startForegroundService(Intent(context, PrintForegroundService::class.java))
+                    }.isSuccess
                 }
-            }
-            runCatching {
-                context.startForegroundService(intent)
             }
         }
 
         fun stop(context: Context) {
-            runCatching {
-                context.stopService(Intent(context, PrintForegroundService::class.java))
+            synchronized(lock) {
+                shown = null
+                running = null
+                // Android crashes an app that stops a foreground service before it has come up;
+                // onStartCommand sees that nothing is shown any more and stops it then.
+                if (!starting) {
+                    runCatching { context.stopService(Intent(context, PrintForegroundService::class.java)) }
+                }
             }
         }
     }

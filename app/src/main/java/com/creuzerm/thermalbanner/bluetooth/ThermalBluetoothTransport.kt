@@ -549,6 +549,7 @@ class ThermalBluetoothTransport(private val context: Context) {
      * Connects to [macAddress] using [transportMode] (or reuses a compatible held session) and streams
      * chunks produced by [produceStream] with optional flow control, completion fence probing,
      * dynamic length-scaled drain, and persistent idle-timeout session holding.
+     * [keepConnected] is asked once the data is sent, because the app may have been closed since the start.
      */
     @SuppressLint("MissingPermission")
     suspend fun sendStream(
@@ -563,7 +564,7 @@ class ThermalBluetoothTransport(private val context: Context) {
         paperLengthMm: Float = 0f,
         autoDynamicDrain: Boolean = true,
         estimatedSpeedMmPerSec: Int = 15,
-        keepConnected: Boolean = false,
+        keepConnected: () -> Boolean = { false },
         idleDisconnectMinutes: Int = 3,
         enableCompletionFence: Boolean = true,
         skipDrainSignal: CompletableDeferred<Unit>? = null,
@@ -704,7 +705,7 @@ class ThermalBluetoothTransport(private val context: Context) {
         paperLengthMm: Float,
         autoDynamicDrain: Boolean,
         estimatedSpeedMmPerSec: Int,
-        keepConnected: Boolean,
+        keepConnected: () -> Boolean,
         idleDisconnectMinutes: Int,
         enableCompletionFence: Boolean,
         skipDrainSignal: CompletableDeferred<Unit>?,
@@ -798,7 +799,7 @@ class ThermalBluetoothTransport(private val context: Context) {
                 elapsedStreamMs = elapsedStreamMs
             )
 
-            if (keepConnected) {
+            if (keepConnected()) {
                 var confirmed = false
                 for (attempt in 0 until 8) {
                     currentCoroutineContext().ensureActive()
