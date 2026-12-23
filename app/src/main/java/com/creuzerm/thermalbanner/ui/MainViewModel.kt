@@ -36,6 +36,7 @@ import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.protocol.resolveSelected
 import com.creuzerm.thermalbanner.render.BandSource
 import com.creuzerm.thermalbanner.render.BannerBorderStyle
 import com.creuzerm.thermalbanner.render.BannerFont
@@ -309,10 +310,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scanJob?.cancel()
         if (!transport.hasScanPermission() || !transport.hasConnectPermission()) {
             appendLog("Cannot scan: Bluetooth permissions missing.")
+            _uiState.update { state ->
+                if (state.printStatus.isPrinting) state
+                else state.copy(printStatus = PrintStatus(message = "Bluetooth permission needed"))
+            }
             return
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Cannot scan: Bluetooth is turned off.")
+            _uiState.update { state ->
+                if (state.printStatus.isPrinting) state
+                else state.copy(printStatus = PrintStatus(message = "Bluetooth is off"))
+            }
             return
         }
         _uiState.update { it.copy(isScanning = true) }
@@ -691,6 +700,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowHelpHints(enabled: Boolean) {
         _uiState.update { state ->
             val next = state.settings.copy(showHelpHints = enabled)
+            prefs.save(next)
+            state.copy(settings = next)
+        }
+    }
+
+    fun setAdvancedMode(enabled: Boolean) {
+        _uiState.update { state ->
+            val next = state.settings.copy(advancedMode = enabled)
             prefs.save(next)
             state.copy(settings = next)
         }
@@ -1169,10 +1186,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (custom != null) {
             return PageGeometry.fromCustomPreset(custom, dpi, headDots)
         }
-        val capProfiles = settings.effectiveCapabilities.paperProfiles
-        val capMatch = media.selectedProfileId?.let { id -> capProfiles.firstOrNull { it.id == id } }
-            ?: capProfiles.firstOrNull { it.id == media.selectedProfile.name }
-            ?: capProfiles.firstOrNull { it.category == media.printMode }
+        val capMatch = settings.effectiveCapabilities.paperProfiles
+            .resolveSelected(media.printMode, media.selectedProfileId, media.selectedProfile.name)
         return if (capMatch != null) {
             PageGeometry.fromProfileOption(capMatch)
         } else {
@@ -1189,11 +1204,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (custom != null) {
             return PageGeometry.fromCustomPreset(custom, dpi, headDots)
         }
-        val capProfiles = settings.effectiveCapabilities.paperProfiles
-            .filter { it.category == M832Protocol.MediaCategory.LABEL }
-        val capMatch = lm.selectedProfileId?.let { id -> capProfiles.firstOrNull { it.id == id } }
-            ?: capProfiles.firstOrNull { it.id == lm.selectedProfile.name }
-            ?: capProfiles.firstOrNull()
+        val capMatch = settings.effectiveCapabilities.paperProfiles
+            .resolveSelected(M832Protocol.MediaCategory.LABEL, lm.selectedProfileId, lm.selectedProfile.name)
         return if (capMatch != null) {
             PageGeometry.fromProfileOption(capMatch)
         } else {
@@ -1449,7 +1461,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
+            } catch (c: CancellationException) {
+                throw c
             } catch (t: Throwable) {
+                appendLog("Could not load file: ${t.message}")
                 _uiState.update { cur ->
                     cur.copy(mediaState = cur.mediaState.copy(error = t.message ?: "Failed to load file"))
                 }
@@ -2307,10 +2322,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!transport.hasConnectPermission()) {
             appendLog("Bluetooth Connect permission is required.")
+            _uiState.update { it.copy(printStatus = PrintStatus(message = "Bluetooth permission needed")) }
             return false
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Bluetooth is turned off.")
+            _uiState.update { it.copy(printStatus = PrintStatus(message = "Bluetooth is off")) }
             return false
         }
         return true
@@ -2327,6 +2344,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         val updated = historyStore.record(entry)
         _uiState.update { it.copy(history = updated) }
+    }
+
+    fun dismissStatusMessage() {
+        _uiState.update { state ->
+            if (state.printStatus.isPrinting) state
+            else state.copy(printStatus = state.printStatus.copy(message = "Ready"))
+        }
     }
 
     fun clearLogs() {

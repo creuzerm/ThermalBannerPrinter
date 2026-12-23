@@ -1,10 +1,21 @@
 # Thermal Banner Printer — Project Invariants & Runbook
 [Scope: com.creuzerm.thermalbanner | Budget: <100 lines | Release: Obtainium APK + .sha256]
 
+## Working Together (Claude + Antigravity)
+- This file is the single source of agent rules. Antigravity reads it directly; Claude Code gets it through `CLAUDE.md` (`@AGENTS.md`). Never copy rules into `CLAUDE.md`, `GEMINI.md`, or `.agents/rules/`; tool-specific notes only.
+- `PRD.md` says what the product should do and what is Shipped, Partial, or Planned. `TODO.md` is the only work list. Hand off through those files and commit messages, not chat history or private agent memory.
+- **Start:** `git fetch`, read `TODO.md` and `git log origin/main`, then claim the item and push the claim. Do not work on an item another agent has claimed.
+- **Work:** use one topic branch per item (`claude/...`, `antigravity/...`). Never force-push `main` or another agent's branch, or discard changes you did not make.
+- **Finish:** merge the latest `main` into your branch, verify, and update `TODO.md` and PRD statuses in the same change. Say plainly what was not tested, especially on real printers.
+- Never mark a requirement Shipped, or describe it as existing, unless the code does it. Treat PRD decisions marked Proposed as unconfirmed.
+- Before tagging a release, fetch tags, confirm `main` is current and CI is green, and check that the version is unused.
+
 ## Positioning & Brand-Free Defaults
 - Generic multi-printer thermal print driver (`PrintService` + utility app, `com.creuzerm.thermalbanner`).
 - Keep vendor/brand trademarks out of shipped Quick-Add templates (`DriverRegistry`), `ProtocolFamily` display labels, UI badges, and default printer lists; restrict compatibility notes to `README.md`, `docs/` driver specs, and internal Bluetooth/USB detection tables (enforced by `TransportAndProfileTddTest`).
 - Keep all feature/option help text in vendor-neutral `FeatureHelpCatalog` (`ui/FeatureHelpCatalog.kt`), verified for 100% topic coverage and brand-free copy by `FeatureHelpCatalogTddTest`.
+- Easy Mode (the default) is for early teens: everyday words from `EasyLabels` and `PlainLanguageHelp`, no hex, protocol names, or byte counts. Every `HelpTopicId` needs a plain entry; proper terms go in `GlossaryTerm`. Advanced Mode must keep every technical control. Enforced by `EasyModeAndPlainHelpTddTest` and `EasyModeUiTest`.
+- Screens and print jobs must pick paper sizes through `resolveSelected`, so the highlighted size is the one that prints.
 - Ship zero pre-populated personal printers in default app state.
 
 ## System `PrintService` Handoff & Main-Thread Rule
@@ -37,7 +48,8 @@
 - Keep privacy-safe `EXTRA_CONTEXT_TEXT` context extraction (`IconPluginContract.extractBannerContextText`, `extractLabelContextText`, `extractMediaContextText`—never passing Wi-Fi passwords, personal street addresses, or generic camera filenames) covered in `IconContextSeedingTddTest`.
 
 ## Verification & Obtainium Release Pipeline
-- Verify changes with `.\gradlew.bat clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped).
-- **When to Cut a Release (`v*` Tag):** Any commit since the latest `v*` tag that modifies shipped APK behavior (`app/src/main/`, `AndroidManifest.xml`, `build.gradle.kts`, or signing config) warrants a new annotated `v*` SemVer tag (`vX.Y.Z+1` patch for fixes/refactors, `vX.Y+1.0` minor for features) so Obtainium delivers the update. Docs, PRD, tests, and CI-only commits (`docs/`, `PRD.md`, `README.md`, `AGENTS.md`, `app/src/test/`, `.github/workflows/`) do not require a release on their own.
+- For a bug, first write a test that fails because of it. For screen changes, also look at the pictures in `app/build/ui-screenshots/`.
+- Verify changes with `clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped), using `.\gradlew.bat` on Windows or `./gradlew` on Linux/macOS. If the Android SDK is unavailable, say so and rely on CI rather than claiming a local pass.
+- **When to Cut a Release (`v*` Tag):** Any commit since the latest `v*` tag that modifies shipped APK behavior (`app/src/main/`, `AndroidManifest.xml`, `build.gradle.kts`, or signing config) warrants a new annotated `v*` SemVer tag (`vX.Y.Z+1` patch for fixes/refactors, `vX.Y+1.0` minor for features) so Obtainium delivers the update. Docs, PRD, tests, and CI-only commits (`docs/`, `PRD.md`, `TODO.md`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `app/src/test/`, `.github/workflows/`) do not require a release on their own.
 - Annotated `v*` tags trigger `.github/workflows/release.yml`, signing the release APK with repository `ANDROID_KEYSTORE_*` secrets backed by a persistent PKCS12 keystore stored **outside** the repository (never commit keystores or credential files).
 - Confirm `"Configured release signing keystore from GitHub Actions secrets."` in workflow logs (`gh run view <id> --log`) so Obtainium updates apply in place.

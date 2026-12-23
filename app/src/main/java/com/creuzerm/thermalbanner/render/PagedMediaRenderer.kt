@@ -55,6 +55,22 @@ internal fun buildFittedMatrix(
     }
 }
 
+/**
+ * Narrows [bounds] to where the cropped area lands on the page. Without this, a crop that does not
+ * fill the page lets the cropped-away part show in the margins. Returns null when nothing is left.
+ */
+internal fun clipToCrop(bounds: Rect, imageToPage: Matrix, crop: RectF): Rect? {
+    val onPage = RectF(crop)
+    imageToPage.mapRect(onPage)
+    val clip = Rect(
+        max(bounds.left, onPage.left.roundToInt()),
+        max(bounds.top, onPage.top.roundToInt()),
+        min(bounds.right, onPage.right.roundToInt()),
+        min(bounds.bottom, onPage.bottom.roundToInt())
+    )
+    return clip.takeIf { it.left < it.right && it.top < it.bottom }
+}
+
 data class HeadPlacement(
     val outputWidthDots: Int,
     val originX: Int
@@ -248,7 +264,10 @@ class PagedPdfSource(
         val normRight: Float,
         val normBottom: Float,
         val rotate90: Boolean
-    )
+    ) {
+        fun cropRect(pageW: Float, pageH: Float) =
+            RectF(normLeft * pageW, normTop * pageH, normRight * pageW, normBottom * pageH)
+    }
 
     private val lock = Any()
     private val renderer = PdfRenderer(pfd)
@@ -315,13 +334,9 @@ class PagedPdfSource(
                 val clipRight = (originX + labelWidthDots - inset).coerceIn(clipLeft, outputWidthDots)
                 val clipTop = max(0, inset - startY)
                 val clipBottom = min(bandHeight, pageHeightDots - inset - startY).coerceAtLeast(clipTop)
-                if (clipRight > clipLeft && clipBottom > clipTop) {
-                    page.render(
-                        bitmap,
-                        Rect(clipLeft, clipTop, clipRight, clipBottom),
-                        matrix,
-                        PdfRenderer.Page.RENDER_MODE_FOR_PRINT
-                    )
+                val crop = info.cropRect(page.width.toFloat(), page.height.toFloat())
+                clipToCrop(Rect(clipLeft, clipTop, clipRight, clipBottom), matrix, crop)?.let { clip ->
+                    page.render(bitmap, clip, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                 }
             }
         }
@@ -346,12 +361,10 @@ class PagedPdfSource(
                     val insetI = inset.roundToInt()
                     val dstRect = RectF(inset, inset, outW - inset, outH - inset)
                     val matrix = buildPageMatrix(page.width.toFloat(), page.height.toFloat(), info, dstRect)
-                    page.render(
-                        bmp,
-                        Rect(insetI, insetI, (outW - insetI).coerceAtLeast(insetI + 1), (outH - insetI).coerceAtLeast(insetI + 1)),
-                        matrix,
-                        PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
-                    )
+                    val crop = info.cropRect(page.width.toFloat(), page.height.toFloat())
+                    clipToCrop(Rect(insetI, insetI, outW - insetI, outH - insetI), matrix, crop)?.let { clip ->
+                        page.render(bmp, clip, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    }
                 }
             }
         }
@@ -365,13 +378,7 @@ class PagedPdfSource(
         dstRect: RectF
     ): Matrix {
         if (!info.rotate90) {
-            val src = RectF(
-                info.normLeft * pageW,
-                info.normTop * pageH,
-                info.normRight * pageW,
-                info.normBottom * pageH
-            )
-            return buildFittedMatrix(src, dstRect, fitMode, scalePercent)
+            return buildFittedMatrix(info.cropRect(pageW, pageH), dstRect, fitMode, scalePercent)
         }
         val mRot = Matrix().apply {
             postRotate(90f)
@@ -466,14 +473,11 @@ class PagedImageSource(
             (originX + labelWidthDots - inset).toFloat(),
             (pageHeightDots - inset - startY).toFloat()
         )
-        canvas.save()
         val clipLeft = (originX + inset).coerceIn(0, outputWidthDots)
         val clipRight = (originX + labelWidthDots - inset).coerceIn(clipLeft, outputWidthDots)
         val clipTop = max(0, inset - startY)
         val clipBottom = min(bandHeight, pageHeightDots - inset - startY).coerceAtLeast(clipTop)
-        canvas.clipRect(clipLeft, clipTop, clipRight, clipBottom)
-        canvas.drawBitmap(sourceBitmap, buildImageMatrix(dstRect), drawPaint)
-        canvas.restore()
+        drawCropped(canvas, Rect(clipLeft, clipTop, clipRight, clipBottom), buildImageMatrix(dstRect))
     }
 
     override fun renderPagePreview(pageIndex: Int, maxLongEdgePx: Int): Bitmap {
@@ -484,11 +488,21 @@ class PagedImageSource(
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
         val inset = if (geometry.category == M832Protocol.MediaCategory.LABEL) 16f * scale else 0f
-        canvas.save()
-        canvas.clipRect(inset, inset, outW - inset, outH - inset)
-        canvas.drawBitmap(sourceBitmap, buildImageMatrix(RectF(inset, inset, outW - inset, outH - inset)), drawPaint)
-        canvas.restore()
+        val dstRect = RectF(inset, inset, outW - inset, outH - inset)
+        val insetI = inset.roundToInt()
+        drawCropped(canvas, Rect(insetI, insetI, outW - insetI, outH - insetI), buildImageMatrix(dstRect))
         return bmp
+    }
+
+    private fun drawCropped(canvas: Canvas, bounds: Rect, matrix: Matrix) {
+        val w = sourceBitmap.width
+        val h = sourceBitmap.height
+        val crop = RectF(cropNorm.left * w, cropNorm.top * h, cropNorm.right * w, cropNorm.bottom * h)
+        val clip = clipToCrop(bounds, matrix, crop) ?: return
+        canvas.save()
+        canvas.clipRect(clip)
+        canvas.drawBitmap(sourceBitmap, matrix, drawPaint)
+        canvas.restore()
     }
 
     private fun buildImageMatrix(dstRect: RectF): Matrix {

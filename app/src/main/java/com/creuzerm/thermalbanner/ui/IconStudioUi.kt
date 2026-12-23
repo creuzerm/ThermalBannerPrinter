@@ -61,14 +61,19 @@ fun IconAddOnsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Icon Add-Ons & Plugins") },
+        title = { Text(if (LocalEasyMode.current) "Get more icons" else "Icon Add-Ons & Plugins") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    "Thermal Banner Printer stays 100% offline (zero INTERNET permission). Install optional icon plugins via Obtainium or load local SVG/PNG icons directly.",
+                    if (LocalEasyMode.current) {
+                        "This app never goes online. To get more icons you install a second app, called a plug-in. " +
+                            "Ask an adult before you install anything. You can also use picture files you already have."
+                    } else {
+                        "Thermal Banner Printer stays 100% offline (zero INTERNET permission). Install optional icon plugins via Obtainium or load local SVG/PNG icons directly."
+                    },
                     style = MaterialTheme.typography.bodySmall
                 )
 
@@ -180,7 +185,7 @@ private fun IconAcquireButtonsRow(
                 ) {
                     Icon(Icons.Rounded.Download, null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Get Icon Pack")
+                    Text(if (LocalEasyMode.current) "Get more icons" else "Get Icon Pack")
                 }
             }
             OutlinedButton(
@@ -189,7 +194,7 @@ private fun IconAcquireButtonsRow(
             ) {
                 Icon(Icons.Rounded.FolderOpen, null)
                 Spacer(Modifier.width(6.dp))
-                Text("Local SVG/PNG")
+                Text(if (LocalEasyMode.current) "From my files" else "Local SVG/PNG")
             }
         }
     }
@@ -222,16 +227,22 @@ fun SmartBannerIconsSection(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 trailingContent = {
-                    TextButton(onClick = onOpenAddOns) {
-                        Icon(Icons.Rounded.Extension, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add-Ons (${installedPlugins.size})")
+                    if (!LocalEasyMode.current) {
+                        TextButton(onClick = onOpenAddOns) {
+                            Icon(Icons.Rounded.Extension, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add-Ons (${installedPlugins.size})")
+                        }
                     }
                 }
             )
 
             BannerSlotEditor(
-                label = if (isNoteMode) "Top Header Icon" else "Left Bookend Icon",
+                label = when {
+                    LocalEasyMode.current -> if (isNoteMode) "Top picture" else "Left picture"
+                    isNoteMode -> "Top Header Icon"
+                    else -> "Left Bookend Icon"
+                },
                 slot = config.leftIcon,
                 installedPlugins = installedPlugins,
                 target = IconPickerTarget.TEXT_BANNER_LEFT,
@@ -242,6 +253,7 @@ fun SmartBannerIconsSection(
             )
 
             HelpSwitchRow(
+                easyTitle = if (isNoteMode) "Same picture at the bottom" else "Same picture at both ends",
                 title = if (isNoteMode) "Mirror Top Icon to Bottom" else "Mirror Left Icon to Right End",
                 subtitle = if (isNoteMode) {
                     "Repeats the header icon symmetrically at the bottom of the note."
@@ -257,7 +269,11 @@ fun SmartBannerIconsSection(
 
             if (!config.mirrorLeftToRight) {
                 BannerSlotEditor(
-                    label = if (isNoteMode) "Bottom Footer Icon" else "Right Bookend Icon",
+                    label = when {
+                        LocalEasyMode.current -> if (isNoteMode) "Bottom picture" else "Right picture"
+                        isNoteMode -> "Bottom Footer Icon"
+                        else -> "Right Bookend Icon"
+                    },
                     slot = config.rightIcon,
                     installedPlugins = installedPlugins,
                     target = IconPickerTarget.TEXT_BANNER_RIGHT,
@@ -312,16 +328,16 @@ private fun BannerSlotEditor(
                     FilterChip(
                         selected = slot.thermalStyle == style,
                         onClick = { onUpdateSlot(slot.copy(thermalStyle = style)) },
-                        label = { Text(style.displayName) }
+                        label = { Text(if (LocalEasyMode.current) EasyLabels.of(style) else style.displayName) }
                     )
                 }
                 FilterChip(
                     selected = slot.mirrorHorizontal,
                     onClick = { onUpdateSlot(slot.copy(mirrorHorizontal = !slot.mirrorHorizontal)) },
-                    label = { Text("Mirror") }
+                    label = { Text(if (LocalEasyMode.current) "Flip" else "Mirror") }
                 )
             }
-            Text("Bookend Size: ${(slot.scaleFraction * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+            Text("Size: ${(slot.scaleFraction * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
             Slider(
                 value = slot.scaleFraction,
                 onValueChange = { v -> onUpdateSlot(slot.copy(scaleFraction = v)) },
@@ -379,16 +395,16 @@ fun SmartLabelBadgeSection(
                         FilterChip(
                             selected = badge.thermalStyle == style,
                             onClick = { onUpdateBadge(badge.copy(thermalStyle = style)) },
-                            label = { Text(style.displayName) }
+                            label = { Text(if (LocalEasyMode.current) EasyLabels.of(style) else style.displayName) }
                         )
                     }
                     FilterChip(
                         selected = badge.mirrorHorizontal,
                         onClick = { onUpdateBadge(badge.copy(mirrorHorizontal = !badge.mirrorHorizontal)) },
-                        label = { Text("Mirror") }
+                        label = { Text(if (LocalEasyMode.current) "Flip" else "Mirror") }
                     )
                 }
-                Text("Badge Size: ${(badge.scaleFraction * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+                Text("Size: ${(badge.scaleFraction * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
                 Slider(
                     value = badge.scaleFraction,
                     onValueChange = { v -> onUpdateBadge(badge.copy(scaleFraction = v)) },
@@ -427,10 +443,12 @@ fun StickerOverlaysSection(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 trailingContent = {
-                    TextButton(onClick = onOpenAddOns) {
-                        Icon(Icons.Rounded.Add, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add-Ons")
+                    if (!LocalEasyMode.current) {
+                        TextButton(onClick = onOpenAddOns) {
+                            Icon(Icons.Rounded.Add, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add-Ons")
+                        }
                     }
                 }
             )
@@ -472,13 +490,13 @@ fun StickerOverlaysSection(
                                 FilterChip(
                                     selected = overlay.thermalStyle == style,
                                     onClick = { onUpdateOverlay(overlay.copy(thermalStyle = style)) },
-                                    label = { Text(style.displayName) }
+                                    label = { Text(if (LocalEasyMode.current) EasyLabels.of(style) else style.displayName) }
                                 )
                             }
                             FilterChip(
                                 selected = overlay.mirrorHorizontal,
                                 onClick = { onUpdateOverlay(overlay.copy(mirrorHorizontal = !overlay.mirrorHorizontal)) },
-                                label = { Text("Mirror") }
+                                label = { Text(if (LocalEasyMode.current) "Flip" else "Mirror") }
                             )
                             FilterChip(
                                 selected = false,
@@ -486,12 +504,12 @@ fun StickerOverlaysSection(
                                     val nextRot = ((overlay.rotationDeg + 90f + 180f) % 360f) - 180f
                                     onUpdateOverlay(overlay.copy(rotationDeg = nextRot))
                                 },
-                                label = { Text("Rotate +90°") }
+                                label = { Text(if (LocalEasyMode.current) "Turn" else "Rotate +90°") }
                             )
                         }
 
                         Text(
-                            "Horizontal Position (X): ${(overlay.normalizedX * 100).roundToInt()}%",
+                            "Left to right: ${(overlay.normalizedX * 100).roundToInt()}%",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Slider(
@@ -500,7 +518,7 @@ fun StickerOverlaysSection(
                             valueRange = 0.05f..0.95f
                         )
                         Text(
-                            "Vertical Position (Y): ${(overlay.normalizedY * 100).roundToInt()}%",
+                            "Top to bottom: ${(overlay.normalizedY * 100).roundToInt()}%",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Slider(
@@ -509,7 +527,7 @@ fun StickerOverlaysSection(
                             valueRange = 0.05f..0.95f
                         )
                         Text(
-                            "Sticker Size: ${(overlay.scaleFraction * 100).roundToInt()}% • Rotation: ${overlay.rotationDeg.roundToInt()}°",
+                            "Size: ${(overlay.scaleFraction * 100).roundToInt()}% • Rotation: ${overlay.rotationDeg.roundToInt()}°",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Slider(

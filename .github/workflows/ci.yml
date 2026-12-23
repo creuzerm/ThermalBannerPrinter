@@ -29,7 +29,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit tests (TDD suite)
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testDebugUnitTest createDebugUnitTestCoverageReport
 
       - name: Upload unit test results
         if: always()
@@ -37,6 +37,16 @@ jobs:
         with:
           name: unit-test-results
           path: app/build/test-results/testDebugUnitTest/
+
+      - name: Upload screen pictures and coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots-and-coverage
+          path: |
+            app/build/ui-screenshots/
+            app/build/reports/coverage/
+          if-no-files-found: ignore
 
       - name: Run Android Lint
         run: ./gradlew lintDebug

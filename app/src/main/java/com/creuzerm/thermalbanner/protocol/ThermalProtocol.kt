@@ -87,6 +87,21 @@ data class PaperProfileOption(
     val heightInches: Float? get() = pageHeightDots?.let { it / dpi.coerceAtLeast(72).toFloat() }
 }
 
+/**
+ * The size that will really print: the chosen one, else the same-named size, else the first that fits.
+ * Screens and print jobs both use this, so the highlighted size is always the one on paper.
+ */
+fun List<PaperProfileOption>.resolveSelected(
+    category: M832Protocol.MediaCategory,
+    selectedId: String?,
+    fallbackId: String
+): PaperProfileOption? {
+    val fitting = filter { it.category == category }
+    return fitting.firstOrNull { it.id == selectedId }
+        ?: fitting.firstOrNull { it.id == fallbackId }
+        ?: fitting.firstOrNull()
+}
+
 data class PrinterCapabilities(
     val family: ProtocolFamily,
     val dpi: Int,

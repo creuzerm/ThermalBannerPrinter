@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Print
-import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
@@ -80,6 +79,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -114,6 +114,7 @@ import com.creuzerm.thermalbanner.protocol.BitOrder
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.protocol.resolveSelected
 import com.creuzerm.thermalbanner.render.BannerBorderStyle
 import com.creuzerm.thermalbanner.render.BannerFont
 import com.creuzerm.thermalbanner.render.BannerTextStyle
@@ -143,6 +144,13 @@ private val AppColorScheme = lightColorScheme(
     surfaceVariant = Color(0xFFEAEFF4)
 )
 
+@Composable
+private fun ThermalAppTheme(easyMode: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalEasyMode provides easyMode) {
+        MaterialTheme(colorScheme = AppColorScheme, content = content)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThermalBannerApp(
@@ -161,37 +169,44 @@ fun ThermalBannerApp(
     var showIconAddOnsDialog by remember { mutableStateOf(false) }
     var showHelpMenu by remember { mutableStateOf(false) }
     var showNavigationGuide by remember { mutableStateOf(false) }
+    var showGlossary by remember { mutableStateOf(false) }
     val activePrinter = state.settings.activePrinter
+    val advanced = state.settings.advancedMode
+    val currentTab = if (!advanced && selectedTab == DRIVER_TAB_INDEX) 3 else selectedTab
 
-    if (showIconAddOnsDialog) {
-        IconAddOnsDialog(
-            installedPlugins = state.installedIconPlugins,
-            onRefreshPlugins = viewModel::refreshIconPlugins,
-            onDismiss = { showIconAddOnsDialog = false }
-        )
-    }
-
-    if (showNavigationGuide) {
-        AppNavigationGuideDialog(
-            showHelpHints = state.settings.showHelpHints,
-            onToggleHelpHints = viewModel::setShowHelpHints,
-            onJumpToTab = { target ->
-                selectedTab = target
-                showNavigationGuide = false
-            },
-            onDismiss = { showNavigationGuide = false }
-        )
-    }
-
-    LaunchedEffect(state.tabRedirectNonce) {
-        val targetTab = state.requestedTab
-        if (targetTab != null && state.tabRedirectNonce > handledRedirectNonce) {
-            selectedTab = targetTab
-            handledRedirectNonce = state.tabRedirectNonce
+    ThermalAppTheme(easyMode = !advanced) {
+        if (showIconAddOnsDialog) {
+            IconAddOnsDialog(
+                installedPlugins = state.installedIconPlugins,
+                onRefreshPlugins = viewModel::refreshIconPlugins,
+                onDismiss = { showIconAddOnsDialog = false }
+            )
         }
-    }
 
-    MaterialTheme(colorScheme = AppColorScheme) {
+        if (showGlossary) {
+            GlossaryDialog(onDismiss = { showGlossary = false })
+        }
+
+        if (showNavigationGuide) {
+            AppNavigationGuideDialog(
+                showHelpHints = state.settings.showHelpHints,
+                onToggleHelpHints = viewModel::setShowHelpHints,
+                onJumpToTab = { target ->
+                    selectedTab = target
+                    showNavigationGuide = false
+                },
+                onDismiss = { showNavigationGuide = false }
+            )
+        }
+
+        LaunchedEffect(state.tabRedirectNonce) {
+            val targetTab = state.requestedTab
+            if (targetTab != null && state.tabRedirectNonce > handledRedirectNonce) {
+                selectedTab = targetTab
+                handledRedirectNonce = state.tabRedirectNonce
+            }
+        }
+
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -212,12 +227,16 @@ fun ThermalBannerApp(
                             ) {
                                 Text("Thermal Banner Printer", fontWeight = FontWeight.Bold)
                                 val printerLabel = if (activePrinter != null) {
-                                    val linkNote = if (activePrinter.hasEndpoint) "" else " (Unlinked)"
-                                    "${activePrinter.name}$linkNote • ${activePrinter.dpi} DPI • ${
-                                        String.format(Locale.US, "%.2f\"", state.settings.effectiveRollWidthInches)
-                                    }"
+                                    if (advanced) {
+                                        val linkNote = if (activePrinter.hasEndpoint) "" else " (Unlinked)"
+                                        "${activePrinter.name}$linkNote • ${activePrinter.dpi} DPI • ${
+                                            String.format(Locale.US, "%.2f\"", state.settings.effectiveRollWidthInches)
+                                        }"
+                                    } else {
+                                        activePrinter.name + if (activePrinter.hasEndpoint) "" else " (not connected yet)"
+                                    }
                                 } else {
-                                    "No printer selected • Tap to add"
+                                    "No printer yet. Tap to add one."
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -247,10 +266,12 @@ fun ThermalBannerApp(
                                         text = {
                                             Column {
                                                 Text(profile.name, fontWeight = FontWeight.SemiBold)
-                                                Text(
-                                                    "${profile.protocolFamily.displayName} • ${profile.dpi} DPI • ${profile.headWidthDots}px",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
+                                                if (advanced) {
+                                                    Text(
+                                                        "${profile.protocolFamily.displayName} • ${profile.dpi} DPI • ${profile.headWidthDots}px",
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                }
                                             }
                                         },
                                         trailingIcon = {
@@ -289,14 +310,34 @@ fun ThermalBannerApp(
                                 onDismissRequest = { showHelpMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("App Navigation Guide") },
+                                    text = { Text("What is on each screen") },
                                     onClick = {
                                         showHelpMenu = false
                                         showNavigationGuide = true
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Inline Help Hints") },
+                                    text = { Text("Printing words, explained") },
+                                    onClick = {
+                                        showHelpMenu = false
+                                        showGlossary = true
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Advanced Mode") },
+                                    trailingIcon = {
+                                        if (advanced) {
+                                            Icon(Icons.Rounded.CheckCircle, "On", tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    },
+                                    onClick = {
+                                        viewModel.setAdvancedMode(!advanced)
+                                        showHelpMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Show tips") },
                                     trailingIcon = {
                                         if (state.settings.showHelpHints) {
                                             Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
@@ -326,35 +367,37 @@ fun ThermalBannerApp(
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(
-                        selected = selectedTab == 0,
+                        selected = currentTab == 0,
                         onClick = { selectedTab = 0 },
                         icon = { Icon(Icons.Rounded.TextFields, null) },
                         label = { Text("Banner") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == 1,
+                        selected = currentTab == 1,
                         onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Rounded.LocalOffer, null) },
-                        label = { Text("Docs") }
+                        icon = { Icon(Icons.Rounded.Image, null) },
+                        label = { Text("Pictures") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == 2,
+                        selected = currentTab == 2,
                         onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Rounded.QrCode2, null) },
-                        label = { Text("Maker") }
+                        icon = { Icon(Icons.Rounded.LocalOffer, null) },
+                        label = { Text("Labels") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == 3,
+                        selected = currentTab == 3,
                         onClick = { selectedTab = 3 },
                         icon = { Icon(Icons.Rounded.Print, null) },
                         label = { Text("Printer") }
                     )
-                    NavigationBarItem(
-                        selected = selectedTab == 4,
-                        onClick = { selectedTab = 4 },
-                        icon = { Icon(Icons.Rounded.Tune, null) },
-                        label = { Text("Driver") }
-                    )
+                    if (advanced) {
+                        NavigationBarItem(
+                            selected = currentTab == 4,
+                            onClick = { selectedTab = 4 },
+                            icon = { Icon(Icons.Rounded.Tune, null) },
+                            label = { Text("Driver") }
+                        )
+                    }
                 }
             }
         ) { padding ->
@@ -374,20 +417,11 @@ fun ThermalBannerApp(
                         onFinishDrainNow = { viewModel.finishDrainNow() },
                         onCancel = { viewModel.cancelPrint() }
                     )
-                } else if (state.printStatus.message != "Ready") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = state.printStatus.message,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
+                } else {
+                    StatusMessageBar(state.printStatus.message, onDismiss = viewModel::dismissStatusMessage)
                 }
 
-                when (selectedTab) {
+                when (currentTab) {
                     0 -> TextBannerTab(
                         state = state,
                         showHelpHints = state.settings.showHelpHints,
@@ -438,33 +472,58 @@ fun ThermalBannerApp(
                         onPrint = viewModel::printLabelMaker,
                         onGoToPrinter = { selectedTab = 3 }
                     )
-                    3 -> PrinterTab(
-                        state = state,
-                        showHelpHints = state.settings.showHelpHints,
-                        onOpenAppGuide = { showNavigationGuide = true },
-                        onRefresh = { viewModel.refreshPermissionsAndDevices() },
-                        onScan = { viewModel.startScan() },
-                        onSelectSavedPrinter = viewModel::selectActivePrinter,
-                        onAddPrinterTemplate = viewModel::addPrinterFromTemplate,
-                        onDeleteSavedPrinter = viewModel::deleteSavedPrinter,
-                        onUpdateActivePrinter = viewModel::updateActivePrinter,
-                        onApplyProtocolDefaults = viewModel::applyProtocolDefaultsToActivePrinter,
-                        onSelectDevice = viewModel::addOrSelectBluetoothDevice,
-                        onSelectUsb = viewModel::addOrSelectUsbDevice,
-                        onQueryStatus = viewModel::queryPrinterStatus,
-                        onCalibrationPrint = viewModel::printCalibrationStrip,
-                        onLabelCalibrationPrint = viewModel::printLabelCalibration,
-                        onFanFoldCalibrationPrint = viewModel::printFanFoldCalibration,
-                        onFeedPaper = { viewModel.feedPaper(6) },
-                        onDisconnectBt = viewModel::disconnectBluetoothPrinter,
-                        onReprint = viewModel::reprintHistoryEntry,
-                        onClearHistory = viewModel::clearHistory,
-                        onClearLogs = viewModel::clearLogs
-                    )
+                    3 -> if (advanced) {
+                        PrinterTab(
+                            state = state,
+                            showHelpHints = state.settings.showHelpHints,
+                            onOpenAppGuide = { showNavigationGuide = true },
+                            onRefresh = { viewModel.refreshPermissionsAndDevices() },
+                            onScan = { viewModel.startScan() },
+                            onSelectSavedPrinter = viewModel::selectActivePrinter,
+                            onAddPrinterTemplate = viewModel::addPrinterFromTemplate,
+                            onDeleteSavedPrinter = viewModel::deleteSavedPrinter,
+                            onUpdateActivePrinter = viewModel::updateActivePrinter,
+                            onApplyProtocolDefaults = viewModel::applyProtocolDefaultsToActivePrinter,
+                            onSelectDevice = viewModel::addOrSelectBluetoothDevice,
+                            onSelectUsb = viewModel::addOrSelectUsbDevice,
+                            onQueryStatus = viewModel::queryPrinterStatus,
+                            onCalibrationPrint = viewModel::printCalibrationStrip,
+                            onLabelCalibrationPrint = viewModel::printLabelCalibration,
+                            onFanFoldCalibrationPrint = viewModel::printFanFoldCalibration,
+                            onFeedPaper = { viewModel.feedPaper(6) },
+                            onDisconnectBt = viewModel::disconnectBluetoothPrinter,
+                            onReprint = viewModel::reprintHistoryEntry,
+                            onClearHistory = viewModel::clearHistory,
+                            onClearLogs = viewModel::clearLogs
+                        )
+                    } else {
+                        EasyPrinterTab(
+                            state = state,
+                            showHelpHints = state.settings.showHelpHints,
+                            onOpenAppGuide = { showNavigationGuide = true },
+                            onScan = { viewModel.startScan() },
+                            onRefresh = { viewModel.refreshPermissionsAndDevices() },
+                            onSelectSavedPrinter = viewModel::selectActivePrinter,
+                            onAddPrinterTemplate = viewModel::addPrinterFromTemplate,
+                            onDeleteSavedPrinter = viewModel::deleteSavedPrinter,
+                            onUpdateActivePrinter = viewModel::updateActivePrinter,
+                            onSelectDevice = viewModel::addOrSelectBluetoothDevice,
+                            onSelectUsb = viewModel::addOrSelectUsbDevice,
+                            onQueryStatus = viewModel::queryPrinterStatus,
+                            onTestPrint = viewModel::printCalibrationStrip,
+                            onFeedPaper = { viewModel.feedPaper(6) },
+                            onDisconnectBt = viewModel::disconnectBluetoothPrinter,
+                            onRequestBtPermissions = onRequestBtPermissions,
+                            onReprint = viewModel::reprintHistoryEntry,
+                            onClearHistory = viewModel::clearHistory,
+                            onSetAdvancedMode = viewModel::setAdvancedMode
+                        )
+                    }
                     4 -> DriverSettingsTab(
                         state = state,
                         showHelpHints = state.settings.showHelpHints,
                         onSetShowHelpHints = viewModel::setShowHelpHints,
+                        onSetAdvancedMode = viewModel::setAdvancedMode,
                         onOpenAppGuide = { showNavigationGuide = true },
                         onUpdateSettings = viewModel::updateSettings,
                         onUpdateActivePrinter = viewModel::updateActivePrinter,
@@ -492,13 +551,58 @@ private fun PermissionBanner(onRequest: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                "Bluetooth & Notification permissions are needed for wireless printing.",
+                if (LocalEasyMode.current) {
+                    "To print without a cable, this app needs your OK to use Bluetooth."
+                } else {
+                    "Bluetooth & Notification permissions are needed for wireless printing."
+                },
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF7F1D1D)
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = onRequest) { Text("Grant") }
+            Button(onClick = onRequest) { Text("Allow") }
+        }
+    }
+}
+
+@Composable
+private fun StatusMessageBar(message: String, onDismiss: () -> Unit) {
+    val text = if (LocalEasyMode.current) EasyLabels.idleMessage(message) else message.takeIf { it != "Ready" }
+    if (text == null) return
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.Close, contentDescription = "Hide this message")
+            }
+        }
+    }
+}
+
+/** The one main action per tab. Lives in the footer, so it is always on screen. */
+@Composable
+private fun PrintFooter(
+    hasPrinter: Boolean,
+    enabled: Boolean,
+    label: String,
+    onPrint: () -> Unit,
+    onGoToPrinter: () -> Unit
+) {
+    val modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 52.dp)
+    if (hasPrinter) {
+        Button(onClick = onPrint, enabled = enabled, modifier = modifier) {
+            Icon(Icons.Rounded.Print, null)
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+    } else {
+        OutlinedButton(onClick = onGoToPrinter, modifier = modifier) {
+            Icon(Icons.Rounded.Print, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Choose a printer first")
         }
     }
 }
@@ -509,6 +613,7 @@ private fun PrintProgressBar(
     onFinishDrainNow: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val easy = LocalEasyMode.current
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         modifier = Modifier
@@ -518,7 +623,7 @@ private fun PrintProgressBar(
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    status.message,
+                    if (easy) EasyLabels.progressTitle(status) else status.message,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -528,7 +633,7 @@ private fun PrintProgressBar(
                         Text("Finish Now")
                     }
                 }
-                IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Cancel Print")
                 }
             }
@@ -536,6 +641,7 @@ private fun PrintProgressBar(
             LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(4.dp))
             val subtitle = when {
+                easy -> EasyLabels.progressDetail(status)
                 status.isDraining && status.drainConfirmedByPrinter ->
                     "Printer confirmed end-of-job • closing in ${status.drainRemainingSec}s"
                 status.isDraining ->
@@ -546,7 +652,7 @@ private fun PrintProgressBar(
                     "${MainViewModel.formatBytes(status.bytesSent)} / ${MainViewModel.formatBytes(status.totalBytes)} • " +
                         String.format(Locale.US, "%.1f KB/s", status.kbPerSec)
             }
-            Text(subtitle, style = MaterialTheme.typography.labelSmall)
+            Text(subtitle, style = if (easy) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -574,431 +680,428 @@ private fun TextBannerTab(
     val isNoteMode = cfg.printMode == TextPrintMode.NOTE
     val active = state.settings.activePrinter
     val hasTransport = active?.hasEndpoint == true || state.settings.printerMac != null || state.settings.selectedUsbDeviceId != null
+    val easy = LocalEasyMode.current
     val rollWInches = state.settings.effectiveRollWidthInches
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        TabHelpBanner(
-            topicId = HelpTopicId.TAB_BANNER,
-            showHelpHints = showHelpHints,
-            onOpenAppGuide = onOpenAppGuide
-        )
+    StudioTabLayout(
+        main = {
+            TabHelpBanner(
+                topicId = HelpTopicId.TAB_BANNER,
+                showHelpHints = showHelpHints,
+                onOpenAppGuide = onOpenAppGuide
+            )
 
-        HelpOptionLabel(
-            title = "Print Mode",
-            topicId = HelpTopicId.TEXT_PRINT_MODE,
-            showHelpHints = showHelpHints
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            TextPrintMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = cfg.printMode == mode,
-                    onClick = { onSetPrintMode(mode) },
-                    label = { Text(mode.displayName) }
-                )
+            HelpOptionLabel(
+                title = "Print Mode",
+                topicId = HelpTopicId.TEXT_PRINT_MODE,
+                showHelpHints = showHelpHints
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TextPrintMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = cfg.printMode == mode,
+                        onClick = { onSetPrintMode(mode) },
+                        label = { Text(if (easy) EasyLabels.of(mode) else mode.displayName) }
+                    )
+                }
             }
-        }
 
-        HelpOptionLabel(
-            title = "When sharing text from other apps:",
-            topicId = HelpTopicId.TEXT_SHARED_DEFAULT,
-            showHelpHints = showHelpHints,
-            style = MaterialTheme.typography.labelMedium
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            FilterChip(
-                selected = state.settings.sharedTextDefaultMode == TextPrintMode.BANNER,
-                onClick = { onSetSharedTextDefaultMode(TextPrintMode.BANNER) },
-                label = { Text("Banner") }
-            )
-            FilterChip(
-                selected = state.settings.sharedTextDefaultMode == TextPrintMode.NOTE,
-                onClick = { onSetSharedTextDefaultMode(TextPrintMode.NOTE) },
-                label = { Text("Note") }
-            )
-        }
-
-        OutlinedTextField(
-            value = cfg.text,
-            onValueChange = { value -> onUpdateText { it.copy(text = value) } },
-            label = {
-                Text(
-                    if (isNoteMode) "Note / List Text (wraps upright down the roll)"
-                    else "Banner Message (supports multiple lines)"
-                )
-            },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = if (isNoteMode) 3 else 2,
-            maxLines = if (isNoteMode) 8 else 4
-        )
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            OutlinedTextField(
+                value = cfg.text,
+                onValueChange = { value -> onUpdateText { it.copy(text = value) } },
+                label = {
                     Text(
                         when {
-                            textState.showThermalPreview -> "1-Bit Thermal Preview"
-                            isNoteMode -> "Live Note Preview"
-                            else -> "Live Banner Preview"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    val lenLabel = if (isNoteMode) {
-                        TextNoteLayoutHelper.formatScrollLengthLabel(textState.lengthFeet)
-                    } else {
-                        String.format(Locale.US, "%.1f ft", textState.lengthFeet)
-                    }
-                    Text(
-                        String.format(
-                            Locale.US,
-                            "%.1f\" × %s (%s)",
-                            textState.widthInches,
-                            lenLabel,
-                            MainViewModel.formatBytes(textState.estimatedBytes)
-                        ),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                if (isNoteMode) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 160.dp, max = 320.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFDDE3EA))
-                            .verticalScroll(rememberScrollState())
-                            .padding(8.dp),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        val bmp = textState.previewBitmap
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "Note Preview",
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, Color.Gray)
-                            )
-                        } else {
-                            CircularProgressIndicator()
+                            easy -> "Type your words here"
+                            isNoteMode -> "Note / List Text (wraps upright down the roll)"
+                            else -> "Banner Message (supports multiple lines)"
                         }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 120.dp, max = 180.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFDDE3EA))
-                            .horizontalScroll(rememberScrollState())
-                            .padding(8.dp),
-                        contentAlignment = Alignment.CenterStart
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = if (isNoteMode) 3 else 2,
+                maxLines = if (isNoteMode) 8 else 4
+            )
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val bmp = textState.previewBitmap
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "Banner Preview",
-                                contentScale = ContentScale.FillHeight,
-                                modifier = Modifier
-                                    .height(140.dp)
-                                    .border(1.dp, Color.Gray)
-                            )
-                        } else {
-                            CircularProgressIndicator()
-                        }
-                    }
-                }
-            }
-        }
-
-        HelpOptionLabel(
-            title = "Preview & Output Options",
-            topicId = HelpTopicId.TEXT_PREVIEW_TOGGLES,
-            showHelpHints = showHelpHints
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = textState.showThermalPreview,
-                onClick = { onUpdateTextState { it.copy(showThermalPreview = !it.showThermalPreview) } },
-                label = { Text("1-Bit Preview") }
-            )
-            FilterChip(
-                selected = textState.adjustments.mirrorHorizontal,
-                onClick = {
-                    onUpdateTextState {
-                        it.copy(adjustments = it.adjustments.copy(mirrorHorizontal = !it.adjustments.mirrorHorizontal))
-                    }
-                },
-                label = { Text("Mirror (Window)") }
-            )
-            FilterChip(
-                selected = textState.adjustments.invert,
-                onClick = {
-                    onUpdateTextState {
-                        it.copy(adjustments = it.adjustments.copy(invert = !it.adjustments.invert))
-                    }
-                },
-                label = { Text("Invert B/W") }
-            )
-        }
-
-        if (isNoteMode) {
-            HelpOptionLabel(
-                title = "Text Size (${cfg.noteFontSizePt.roundToInt()} pt)",
-                topicId = HelpTopicId.TEXT_NOTE_FONT_SIZE,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(12f, 18f, 26f, 36f).forEach { pt ->
-                    FilterChip(
-                        selected = abs(cfg.noteFontSizePt - pt) < 0.5f,
-                        onClick = { onUpdateText { it.copy(noteFontSizePt = pt) } },
-                        label = { Text("${pt.roundToInt()} pt") }
-                    )
-                }
-            }
-            Slider(
-                value = cfg.noteFontSizePt,
-                onValueChange = { v -> onUpdateText { it.copy(noteFontSizePt = v.roundToInt().toFloat()) } },
-                valueRange = 8f..48f
-            )
-
-            HelpOptionLabel(
-                title = "Alignment",
-                topicId = HelpTopicId.TEXT_NOTE_ALIGNMENT,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextNoteAlignment.entries.forEach { align ->
-                    FilterChip(
-                        selected = cfg.noteAlignment == align,
-                        onClick = { onUpdateText { it.copy(noteAlignment = align) } },
-                        label = { Text(align.displayName) }
-                    )
-                }
-            }
-
-            HelpOptionLabel(
-                title = "Line Spacing",
-                topicId = HelpTopicId.TEXT_NOTE_LINE_SPACING,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    1.15f to "Compact",
-                    1.32f to "Normal",
-                    1.55f to "Relaxed"
-                ).forEach { (spacing, label) ->
-                    FilterChip(
-                        selected = abs(cfg.noteLineSpacing - spacing) < 0.06f,
-                        onClick = { onUpdateText { it.copy(noteLineSpacing = spacing) } },
-                        label = { Text(label) }
-                    )
-                }
-            }
-
-            HelpOptionLabel(
-                title = "Font",
-                topicId = HelpTopicId.TEXT_FONT,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BannerFont.entries.forEach { font ->
-                    FilterChip(
-                        selected = cfg.font == font,
-                        onClick = { onUpdateText { it.copy(font = font) } },
-                        label = { Text(font.displayName) }
-                    )
-                }
-            }
-
-            HelpOptionLabel(
-                title = "Border",
-                topicId = HelpTopicId.TEXT_BORDER,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BannerBorderStyle.entries.forEach { border ->
-                    FilterChip(
-                        selected = cfg.noteBorderStyle == border,
-                        onClick = { onUpdateText { it.copy(noteBorderStyle = border) } },
-                        label = { Text(border.displayName) }
-                    )
-                }
-            }
-        } else {
-            HelpOptionLabel(
-                title = "Mega-Banner Height (Tape Strips Edge-to-Edge)",
-                topicId = HelpTopicId.TEXT_MEGA_BANNER,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
-                    2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
-                    3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
-                ).forEach { (tiles, label) ->
-                    FilterChip(
-                        selected = cfg.verticalTiles == tiles,
-                        onClick = { onUpdateText { it.copy(verticalTiles = tiles, tileIndex = 0) } },
-                        label = { Text(label) }
-                    )
-                }
-            }
-
-            if (cfg.verticalTiles > 1) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = textState.printAllTiles,
-                        onClick = { onUpdateTextState { it.copy(printAllTiles = true) } },
-                        label = { Text("Print All ${cfg.verticalTiles} Strips") }
-                    )
-                    for (t in 0 until cfg.verticalTiles) {
-                        FilterChip(
-                            selected = !textState.printAllTiles && cfg.tileIndex == t,
-                            onClick = {
-                                onUpdateTextState { it.copy(printAllTiles = false) }
-                                onUpdateText { it.copy(tileIndex = t) }
+                        Text(
+                            when {
+                                easy -> "Preview"
+                                textState.showThermalPreview -> "1-Bit Thermal Preview"
+                                isNoteMode -> "Live Note Preview"
+                                else -> "Live Banner Preview"
                             },
-                            label = { Text("Strip ${t + 1}") }
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val lenLabel = if (isNoteMode) {
+                            TextNoteLayoutHelper.formatScrollLengthLabel(textState.lengthFeet)
+                        } else {
+                            String.format(Locale.US, "%.1f ft", textState.lengthFeet)
+                        }
+                        val size = String.format(Locale.US, "%.1f\" × %s", textState.widthInches, lenLabel)
+                        Text(
+                            if (easy) size else "$size (${MainViewModel.formatBytes(textState.estimatedBytes)})",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (isNoteMode) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 160.dp, max = 320.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFDDE3EA))
+                                .verticalScroll(rememberScrollState())
+                                .padding(8.dp),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            val bmp = textState.previewBitmap
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Note Preview",
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, Color.Gray)
+                                )
+                            } else {
+                                CircularProgressIndicator()
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 180.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFDDE3EA))
+                                .horizontalScroll(rememberScrollState())
+                                .padding(8.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            val bmp = textState.previewBitmap
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Banner Preview",
+                                    contentScale = ContentScale.FillHeight,
+                                    modifier = Modifier
+                                        .height(140.dp)
+                                        .border(1.dp, Color.Gray)
+                                )
+                            } else {
+                                CircularProgressIndicator()
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        options = {
+            if (isNoteMode) {
+                HelpOptionLabel(
+                    title = "Text Size (${cfg.noteFontSizePt.roundToInt()} pt)",
+                    easyTitle = "Letter size: ${cfg.noteFontSizePt.roundToInt()} pt",
+                    topicId = HelpTopicId.TEXT_NOTE_FONT_SIZE,
+                    showHelpHints = showHelpHints
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(12f, 18f, 26f, 36f).forEach { pt ->
+                        FilterChip(
+                            selected = abs(cfg.noteFontSizePt - pt) < 0.5f,
+                            onClick = { onUpdateText { it.copy(noteFontSizePt = pt) } },
+                            label = { Text("${pt.roundToInt()} pt") }
                         )
                     }
                 }
-            }
-
-            HelpOptionLabel(
-                title = "Letter Fill",
-                topicId = HelpTopicId.TEXT_LETTER_STYLE,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BannerTextStyle.entries.forEach { style ->
-                    FilterChip(
-                        selected = cfg.textStyle == style,
-                        onClick = { onUpdateText { it.copy(textStyle = style) } },
-                        label = { Text(style.displayName) }
-                    )
-                }
-            }
-
-            HelpOptionLabel(
-                title = "Font",
-                topicId = HelpTopicId.TEXT_FONT,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BannerFont.entries.forEach { font ->
-                    FilterChip(
-                        selected = cfg.font == font,
-                        onClick = { onUpdateText { it.copy(font = font) } },
-                        label = { Text(font.displayName) }
-                    )
-                }
-            }
-
-            HelpOptionLabel(
-                title = "Border",
-                topicId = HelpTopicId.TEXT_BORDER,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BannerBorderStyle.entries.forEach { border ->
-                    FilterChip(
-                        selected = cfg.borderStyle == border,
-                        onClick = { onUpdateText { it.copy(borderStyle = border) } },
-                        label = { Text(border.displayName) }
-                    )
-                }
-            }
-
-            HelpSwitchRow(
-                title = "Auto Banner Length",
-                subtitle = if (cfg.autoLength) "Fits natural aspect ratio" else String.format(Locale.US, "Fixed length: %.1f ft (max 32 ft)", cfg.fixedLengthFeet),
-                topicId = HelpTopicId.TEXT_AUTO_LENGTH,
-                checked = cfg.autoLength,
-                onCheckedChange = { checked -> onUpdateText { it.copy(autoLength = checked) } },
-                showHelpHints = showHelpHints
-            )
-
-            if (!cfg.autoLength) {
                 Slider(
-                    value = cfg.fixedLengthFeet,
-                    onValueChange = { ft -> onUpdateText { it.copy(fixedLengthFeet = (ft * 2f).roundToInt() / 2f) } },
-                    valueRange = 1f..32f
+                    value = cfg.noteFontSizePt,
+                    onValueChange = { v -> onUpdateText { it.copy(noteFontSizePt = v.roundToInt().toFloat()) } },
+                    valueRange = 8f..48f
+                )
+
+                HelpOptionLabel(
+                    title = "Font",
+                    topicId = HelpTopicId.TEXT_FONT,
+                    showHelpHints = showHelpHints
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BannerFont.entries.forEach { font ->
+                        FilterChip(
+                            selected = cfg.font == font,
+                            onClick = { onUpdateText { it.copy(font = font) } },
+                            label = { Text(font.displayName) }
+                        )
+                    }
+                }
+
+                HelpOptionLabel(
+                    title = "Border",
+                    topicId = HelpTopicId.TEXT_BORDER,
+                    showHelpHints = showHelpHints
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BannerBorderStyle.entries.forEach { border ->
+                        FilterChip(
+                            selected = cfg.noteBorderStyle == border,
+                            onClick = { onUpdateText { it.copy(noteBorderStyle = border) } },
+                            label = { Text(border.displayName) }
+                        )
+                    }
+                }
+            } else {
+                HelpOptionLabel(
+                    title = "Mega-Banner Height (Tape Strips Edge-to-Edge)",
+                    topicId = HelpTopicId.TEXT_MEGA_BANNER,
+                    showHelpHints = showHelpHints
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
+                        2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
+                        3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
+                    ).forEach { (tiles, label) ->
+                        FilterChip(
+                            selected = cfg.verticalTiles == tiles,
+                            onClick = { onUpdateText { it.copy(verticalTiles = tiles, tileIndex = 0) } },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                if (cfg.verticalTiles > 1) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = textState.printAllTiles,
+                            onClick = { onUpdateTextState { it.copy(printAllTiles = true) } },
+                            label = { Text("Print All ${cfg.verticalTiles} Strips") }
+                        )
+                        for (t in 0 until cfg.verticalTiles) {
+                            FilterChip(
+                                selected = !textState.printAllTiles && cfg.tileIndex == t,
+                                onClick = {
+                                    onUpdateTextState { it.copy(printAllTiles = false) }
+                                    onUpdateText { it.copy(tileIndex = t) }
+                                },
+                                label = { Text("Strip ${t + 1}") }
+                            )
+                        }
+                    }
+                }
+
+                HelpOptionLabel(
+                    title = "Letter Fill",
+                    topicId = HelpTopicId.TEXT_LETTER_STYLE,
+                    showHelpHints = showHelpHints
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BannerTextStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = cfg.textStyle == style,
+                            onClick = { onUpdateText { it.copy(textStyle = style) } },
+                            label = { Text(if (easy) EasyLabels.of(style) else style.displayName) }
+                        )
+                    }
+                }
+
+                HelpOptionLabel(
+                    title = "Font",
+                    topicId = HelpTopicId.TEXT_FONT,
+                    showHelpHints = showHelpHints
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BannerFont.entries.forEach { font ->
+                        FilterChip(
+                            selected = cfg.font == font,
+                            onClick = { onUpdateText { it.copy(font = font) } },
+                            label = { Text(font.displayName) }
+                        )
+                    }
+                }
+
+                HelpOptionLabel(
+                    title = "Border",
+                    topicId = HelpTopicId.TEXT_BORDER,
+                    showHelpHints = showHelpHints
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BannerBorderStyle.entries.forEach { border ->
+                        FilterChip(
+                            selected = cfg.borderStyle == border,
+                            onClick = { onUpdateText { it.copy(borderStyle = border) } },
+                            label = { Text(border.displayName) }
+                        )
+                    }
+                }
+
+            }
+
+            MoreOptions(label = "Add icons and stickers") {
+                SmartBannerIconsSection(
+                    config = cfg,
+                    installedPlugins = state.installedIconPlugins,
+                    isNoteMode = isNoteMode,
+                    showHelpHints = showHelpHints,
+                    onUpdateText = onUpdateText,
+                    onPickLocalIcon = onPickLocalIcon,
+                    onPickPluginIcon = onPickPluginIcon,
+                    onOpenAddOns = onOpenAddOns
+                )
+
+                StickerOverlaysSection(
+                    overlays = cfg.overlays,
+                    target = IconPickerTarget.TEXT_BANNER_OVERLAY,
+                    installedPlugins = state.installedIconPlugins,
+                    showHelpHints = showHelpHints,
+                    onPickLocalIcon = onPickLocalIcon,
+                    onPickPluginIcon = onPickPluginIcon,
+                    onUpdateOverlay = onUpdateOverlay,
+                    onRemoveOverlay = onRemoveOverlay,
+                    onOpenAddOns = onOpenAddOns
                 )
             }
-        }
 
-        SmartBannerIconsSection(
-            config = cfg,
-            installedPlugins = state.installedIconPlugins,
-            isNoteMode = isNoteMode,
-            showHelpHints = showHelpHints,
-            onUpdateText = onUpdateText,
-            onPickLocalIcon = onPickLocalIcon,
-            onPickPluginIcon = onPickPluginIcon,
-            onOpenAddOns = onOpenAddOns
-        )
-
-        StickerOverlaysSection(
-            overlays = cfg.overlays,
-            target = IconPickerTarget.TEXT_BANNER_OVERLAY,
-            installedPlugins = state.installedIconPlugins,
-            showHelpHints = showHelpHints,
-            onPickLocalIcon = onPickLocalIcon,
-            onPickPluginIcon = onPickPluginIcon,
-            onUpdateOverlay = onUpdateOverlay,
-            onRemoveOverlay = onRemoveOverlay,
-            onOpenAddOns = onOpenAddOns
-        )
-
-        if (!hasTransport) {
-            OutlinedButton(onClick = onGoToPrinter, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.Bluetooth, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Select a Printer First")
-            }
-        } else {
-            Button(
-                onClick = onPrint,
-                enabled = !state.printStatus.isPrinting && cfg.text.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                Icon(Icons.Rounded.Print, null)
-                Spacer(Modifier.width(8.dp))
+            MoreOptions {
                 if (isNoteMode) {
-                    Text("Print Note (${TextNoteLayoutHelper.formatScrollLengthLabel(textState.lengthFeet)})")
+                    HelpOptionLabel(
+                        title = "Alignment",
+                        topicId = HelpTopicId.TEXT_NOTE_ALIGNMENT,
+                        showHelpHints = showHelpHints
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextNoteAlignment.entries.forEach { align ->
+                            FilterChip(
+                                selected = cfg.noteAlignment == align,
+                                onClick = { onUpdateText { it.copy(noteAlignment = align) } },
+                                label = { Text(align.displayName) }
+                            )
+                        }
+                    }
+
+                    HelpOptionLabel(
+                        title = "Line Spacing",
+                        topicId = HelpTopicId.TEXT_NOTE_LINE_SPACING,
+                        showHelpHints = showHelpHints
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            1.15f to "Compact",
+                            1.32f to "Normal",
+                            1.55f to "Relaxed"
+                        ).forEach { (spacing, label) ->
+                            FilterChip(
+                                selected = abs(cfg.noteLineSpacing - spacing) < 0.06f,
+                                onClick = { onUpdateText { it.copy(noteLineSpacing = spacing) } },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
                 } else {
-                    val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) " (${cfg.verticalTiles} strips)" else ""
-                    Text("Print Banner (${String.format(Locale.US, "%.1f ft", textState.lengthFeet)})$suffix")
+                    HelpSwitchRow(
+                        title = "Auto Banner Length",
+                        subtitle = if (cfg.autoLength) "Fits natural aspect ratio" else String.format(Locale.US, "Fixed length: %.1f ft (max 32 ft)", cfg.fixedLengthFeet),
+                        topicId = HelpTopicId.TEXT_AUTO_LENGTH,
+                        checked = cfg.autoLength,
+                        onCheckedChange = { checked -> onUpdateText { it.copy(autoLength = checked) } },
+                        showHelpHints = showHelpHints
+                    )
+
+                    if (!cfg.autoLength) {
+                        if (easy) Text(String.format(Locale.US, "Length: %.1f ft", cfg.fixedLengthFeet))
+                        Slider(
+                            value = cfg.fixedLengthFeet,
+                            onValueChange = { ft -> onUpdateText { it.copy(fixedLengthFeet = (ft * 2f).roundToInt() / 2f) } },
+                            valueRange = 1f..32f
+                        )
+                    }
+                }
+
+                HelpOptionLabel(
+                    title = "Preview & Output Options",
+                    topicId = HelpTopicId.TEXT_PREVIEW_TOGGLES,
+                    showHelpHints = showHelpHints
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = textState.showThermalPreview,
+                        onClick = { onUpdateTextState { it.copy(showThermalPreview = !it.showThermalPreview) } },
+                        label = { Text(if (easy) "Printer dots" else "1-Bit Preview") }
+                    )
+                    FilterChip(
+                        selected = textState.adjustments.mirrorHorizontal,
+                        onClick = {
+                            onUpdateTextState {
+                                it.copy(adjustments = it.adjustments.copy(mirrorHorizontal = !it.adjustments.mirrorHorizontal))
+                            }
+                        },
+                        label = { Text(if (easy) "Flip" else "Mirror (Window)") }
+                    )
+                    FilterChip(
+                        selected = textState.adjustments.invert,
+                        onClick = {
+                            onUpdateTextState {
+                                it.copy(adjustments = it.adjustments.copy(invert = !it.adjustments.invert))
+                            }
+                        },
+                        label = { Text(if (easy) "Swap colors" else "Invert B/W") }
+                    )
+                }
+
+                HelpOptionLabel(
+                    title = "When sharing text from other apps:",
+                    topicId = HelpTopicId.TEXT_SHARED_DEFAULT,
+                    showHelpHints = showHelpHints,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = state.settings.sharedTextDefaultMode == TextPrintMode.BANNER,
+                        onClick = { onSetSharedTextDefaultMode(TextPrintMode.BANNER) },
+                        label = { Text("Banner") }
+                    )
+                    FilterChip(
+                        selected = state.settings.sharedTextDefaultMode == TextPrintMode.NOTE,
+                        onClick = { onSetSharedTextDefaultMode(TextPrintMode.NOTE) },
+                        label = { Text("Note") }
+                    )
                 }
             }
+        },
+        footer = {
+            PrintFooter(
+                hasPrinter = hasTransport,
+                enabled = !state.printStatus.isPrinting && cfg.text.isNotBlank(),
+                label = if (textState.lengthFeet <= 0f) {
+                    if (isNoteMode) "Print note" else "Print banner"
+                } else if (isNoteMode) {
+                    "Print note (${TextNoteLayoutHelper.formatScrollLengthLabel(textState.lengthFeet)})"
+                } else {
+                    val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) ", ${cfg.verticalTiles} strips" else ""
+                    "Print banner (${String.format(Locale.US, "%.1f ft", textState.lengthFeet)}$suffix)"
+                },
+                onPrint = onPrint,
+                onGoToPrinter = onGoToPrinter
+            )
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1011,6 +1114,7 @@ private fun ContentScaleSelector(
     Column {
         HelpOptionLabel(
             title = "Content Scale: $scalePercent%",
+            easyTitle = "Zoom: $scalePercent%",
             topicId = HelpTopicId.MEDIA_CONTENT_SCALE,
             showHelpHints = showHelpHints
         )
@@ -1055,733 +1159,779 @@ private fun MediaBannerTab(
     onGoToPrinter: () -> Unit
 ) {
     val media = state.mediaState
+    val resolvedSizeId = state.settings.effectiveCapabilities.paperProfiles
+        .resolveSelected(media.printMode, media.selectedProfileId, media.selectedProfile.name)?.id
     val settings = state.settings
     val caps = settings.effectiveCapabilities
     val active = settings.activePrinter
     val hasTransport = active?.hasEndpoint == true || settings.printerMac != null || settings.selectedUsbDeviceId != null
+    val easy = LocalEasyMode.current
     val rollWInches = settings.effectiveRollWidthInches
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        TabHelpBanner(
-            topicId = HelpTopicId.TAB_DOCS,
-            showHelpHints = showHelpHints,
-            onOpenAppGuide = onOpenAppGuide
-        )
+    StudioTabLayout(
+        main = {
+            TabHelpBanner(
+                topicId = HelpTopicId.TAB_DOCS,
+                showHelpHints = showHelpHints,
+                onOpenAppGuide = onOpenAppGuide
+            )
 
-        val staged = state.stagedPrintJob
-        if (staged != null) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+            val staged = state.stagedPrintJob
+            if (staged != null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        "Queued from Android Print: ${staged.label}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Printer: ${active?.name ?: "Select below"} • Copies: ${staged.copies} • System paper: ${staged.mediaSizeId ?: "Default"}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "Adjust mode, crop area, poster strips, length, scale, or printer below — or Share from Photos for 100% uncropped panoramas.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedButton(
-                        onClick = onCancelStagedJob,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Close, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Cancel Android Print Job")
-                    }
-                }
-            }
-        }
-
-        HelpOptionLabel(
-            title = "Paper / Media Mode",
-            topicId = HelpTopicId.MEDIA_PRINT_MODE,
-            showHelpHints = showHelpHints,
-            fontWeight = FontWeight.Bold
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            M832Protocol.MediaCategory.entries.forEach { cat ->
-                FilterChip(
-                    selected = media.printMode == cat,
-                    onClick = { onSetPrintMode(cat) },
-                    label = { Text(cat.displayName) }
-                )
-            }
-        }
-
-        if (media.printMode == M832Protocol.MediaCategory.FANFOLD) {
-            HelpOptionLabel(
-                title = "Fan-Fold Sheet Size",
-                topicId = HelpTopicId.MEDIA_FANFOLD_SIZE,
-                showHelpHints = showHelpHints
-            )
-            val fanFoldProfiles = caps.paperProfiles.filter { it.category == M832Protocol.MediaCategory.FANFOLD }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                fanFoldProfiles.forEach { prof ->
-                    val isSelected = media.selectedCustomPresetId == null &&
-                        (media.selectedProfileId == prof.id || (media.selectedProfileId == null && media.selectedProfile.name == prof.id))
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
-                            onUpdateMedia {
-                                it.copy(
-                                    selectedProfileId = prof.id,
-                                    selectedProfile = legacy ?: it.selectedProfile,
-                                    selectedCustomPresetId = null
-                                )
-                            }
-                        },
-                        label = { Text(prof.displayName) }
-                    )
-                }
-                settings.customPresets.filter { it.category == M832Protocol.MediaCategory.FANFOLD }.forEach { preset ->
-                    FilterChip(
-                        selected = media.selectedCustomPresetId == preset.id,
-                        onClick = { onUpdateMedia { it.copy(selectedCustomPresetId = preset.id) } },
-                        label = { Text(preset.name) }
-                    )
-                }
-            }
-            if (caps.supportsBlackMark) {
-                HelpOptionLabel(
-                    title = "Fan-Fold Sensor Mode",
-                    topicId = HelpTopicId.MEDIA_FANFOLD_SENSOR,
-                    showHelpHints = showHelpHints
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(M832Protocol.MediaType.BLACK_MARK, M832Protocol.MediaType.CUT_SHEET).forEach { mt ->
-                        FilterChip(
-                            selected = settings.effectiveFanFoldMediaType == mt,
-                            onClick = { onUpdateActivePrinter { it.copy(fanFoldMediaType = mt) } },
-                            label = { Text(mt.displayName) }
-                        )
-                    }
-                }
-            }
-        } else if (media.printMode == M832Protocol.MediaCategory.LABEL) {
-            HelpOptionLabel(
-                title = "Label / Strip Size",
-                topicId = HelpTopicId.MEDIA_LABEL_SIZE,
-                showHelpHints = showHelpHints
-            )
-            val labelProfiles = caps.paperProfiles.filter { it.category == M832Protocol.MediaCategory.LABEL }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                labelProfiles.forEach { prof ->
-                    val isSelected = media.selectedCustomPresetId == null &&
-                        (media.selectedProfileId == prof.id || (media.selectedProfileId == null && media.selectedProfile.name == prof.id))
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
-                            onUpdateMedia {
-                                it.copy(
-                                    selectedProfileId = prof.id,
-                                    selectedProfile = legacy ?: it.selectedProfile,
-                                    selectedCustomPresetId = null
-                                )
-                            }
-                        },
-                        label = { Text(prof.displayName) }
-                    )
-                }
-                settings.customPresets.filter { it.category == M832Protocol.MediaCategory.LABEL }.forEach { preset ->
-                    FilterChip(
-                        selected = media.selectedCustomPresetId == preset.id,
-                        onClick = { onUpdateMedia { it.copy(selectedCustomPresetId = preset.id) } },
-                        label = { Text(preset.name) }
-                    )
-                }
-            }
-            if (caps.supportsGapSensor || caps.supportsBlackMark) {
-                HelpOptionLabel(
-                    title = "Label Sensor Mode",
-                    topicId = HelpTopicId.MEDIA_LABEL_SENSOR,
-                    showHelpHints = showHelpHints
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        M832Protocol.MediaType.GAP_LABEL,
-                        M832Protocol.MediaType.BLACK_MARK,
-                        M832Protocol.MediaType.CONTINUOUS
-                    ).forEach { mt ->
-                        FilterChip(
-                            selected = settings.effectiveLabelMediaType == mt,
-                            onClick = { onUpdateActivePrinter { it.copy(labelMediaType = mt) } },
-                            label = { Text(mt.displayName) }
-                        )
-                    }
-                }
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(onClick = onPickImage, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.Image, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Pick Image")
-            }
-            OutlinedButton(onClick = onPickPdf, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.Description, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Pick PDF")
-            }
-        }
-
-        if (media.error != null) {
-            Text(media.error, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodyMedium)
-        }
-
-        if (media.uri == null) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        when (media.printMode) {
-                            M832Protocol.MediaCategory.LABEL -> "4×6 Shipping & Custom Labels"
-                            M832Protocol.MediaCategory.FANFOLD -> "8.5\"×11\" & A4 Fan-Fold Sheets"
-                            M832Protocol.MediaCategory.BANNER -> "Continuous Banners (Image or PDF)"
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        when (media.printMode) {
-                            M832Protocol.MediaCategory.LABEL ->
-                                "• Supports Auto Smart Crop, Top ½ / Bottom ½ (for combo packing-slip PDFs), and Manual Crop.\n" +
-                                    "• Automatically rotates landscape 6×4 shipping labels to fill 4×6.\n" +
-                                    "• Crisp Barcode Mode locks pure 1-bit threshold."
-                            M832Protocol.MediaCategory.FANFOLD ->
-                                "• Prints each selected PDF page onto its own fan-fold sheet with Black-Mark (0x26) or Plain Pad.\n" +
-                                    "• Supports Page Range (e.g. 1-3) and Reverse Order so Page 1 lands on top."
-                            M832Protocol.MediaCategory.BANNER ->
-                                "• Wide landscape images auto-rotate 90° and optionally tile into 2× or 3× mega-banners.\n" +
-                                    "• Multi-page PDFs stitch seamlessly with excess page margins trimmed."
-                        },
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-        } else {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(media.displayName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val dimLine = if (media.printMode == M832Protocol.MediaCategory.BANNER) {
-                        val copyText = if (media.copies > 1) " × ${media.copies}" else ""
-                        String.format(
-                            Locale.US,
-                            "%.1f\" × %.2f ft%s • %d page(s) • %s",
-                            media.widthInches,
-                            media.lengthFeet,
-                            copyText,
-                            media.pageCount.coerceAtLeast(1),
-                            MainViewModel.formatBytes(media.estimatedBytes)
-                        )
-                    } else {
-                        String.format(
-                            Locale.US,
-                            "%.2f\" × %.2f\" • %d page(s) × %d copy • %s",
-                            media.widthInches,
-                            media.pageHeightInches,
-                            media.pageCount.coerceAtLeast(1),
-                            media.copies,
-                            MainViewModel.formatBytes(media.estimatedBytes)
-                        )
-                    }
-                    Text(dimLine, style = MaterialTheme.typography.labelMedium)
-
-                    if (media.printMode != M832Protocol.MediaCategory.BANNER && media.pageCount > 1) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    onUpdateMedia { it.copy(previewPageIndex = (it.previewPageIndex - 1).coerceAtLeast(0)) }
-                                },
-                                enabled = media.previewPageIndex > 0
-                            ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous Page") }
-                            Text("Page ${media.previewPageIndex + 1} of ${media.pageCount}")
-                            IconButton(
-                                onClick = {
-                                    onUpdateMedia {
-                                        it.copy(previewPageIndex = (it.previewPageIndex + 1).coerceAtMost(media.pageCount - 1))
-                                    }
-                                },
-                                enabled = media.previewPageIndex < media.pageCount - 1
-                            ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next Page") }
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 120.dp, max = 260.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFDDE3EA))
-                            .padding(8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val bmp = media.previewBitmap
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "Media Preview",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 240.dp)
-                                    .border(1.dp, Color.Gray)
-                            )
-                        } else {
-                            CircularProgressIndicator()
-                        }
-                    }
-                }
-            }
-
-            // Live 1-bit Thermal Preview & Image Adjustments
-            HelpOptionLabel(
-                title = "Preview & Quick Cleanup",
-                topicId = HelpTopicId.MEDIA_QUICK_TOGGLES,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
-                    onClick = onAutoContrast,
-                    leadingIcon = {
-                        Icon(
-                            Icons.Rounded.AutoFixHigh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    label = { Text("Auto Contrast") }
-                )
-                FilterChip(
-                    selected = media.adjustments.isRemoveBackgroundEnabled,
-                    onClick = onToggleRemoveBackground,
-                    label = { Text("Remove BG") }
-                )
-                FilterChip(
-                    selected = media.showThermalPreview,
-                    onClick = { onUpdateMedia { it.copy(showThermalPreview = !it.showThermalPreview) } },
-                    label = { Text("1-Bit Preview") }
-                )
-                FilterChip(
-                    selected = media.adjustments.mirrorHorizontal,
-                    onClick = {
-                        onUpdateMedia {
-                            it.copy(adjustments = it.adjustments.copy(mirrorHorizontal = !it.adjustments.mirrorHorizontal))
-                        }
-                    },
-                    label = { Text("Mirror") }
-                )
-                FilterChip(
-                    selected = media.adjustments.invert,
-                    onClick = {
-                        onUpdateMedia {
-                            it.copy(adjustments = it.adjustments.copy(invert = !it.adjustments.invert))
-                        }
-                    },
-                    label = { Text("Invert B/W") }
-                )
-            }
-
-            HelpOptionLabel(
-                title = if (media.printMode == M832Protocol.MediaCategory.LABEL) "Label Crop / Print Area" else "Crop / Print Area",
-                topicId = HelpTopicId.MEDIA_CROP_PRESET,
-                showHelpHints = showHelpHints
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CropPreset.entries.forEach { cp ->
-                    FilterChip(
-                        selected = media.cropPreset == cp,
-                        onClick = { onUpdateMedia { it.copy(cropPreset = cp) } },
-                        label = { Text(cp.displayName) }
-                    )
-                }
-            }
-            if (media.cropPreset == CropPreset.MANUAL) {
-                val mc = media.manualCrop
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            "Left ${(mc.left * 100).toInt()}%, Top ${(mc.top * 100).toInt()}%, Right ${(mc.right * 100).toInt()}%, Bottom ${(mc.bottom * 100).toInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
+                            if (easy) "Ready to print: ${staged.label}" else "Queued from Android Print: ${staged.label}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
                         )
-                        TextButton(
+                        Text(
+                            if (easy) {
+                                "Printer: ${active?.name ?: "none yet"} • Copies: ${staged.copies}"
+                            } else {
+                                "Printer: ${active?.name ?: "Select below"} • Copies: ${staged.copies} • System paper: ${staged.mediaSizeId ?: "Default"}"
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            if (easy) {
+                                "Check the preview, change anything you like, then tap Print."
+                            } else {
+                                "Adjust mode, crop area, poster strips, length, scale, or printer below — or Share from Photos for 100% uncropped panoramas."
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedButton(
+                            onClick = onCancelStagedJob,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Close, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (easy) "Do not print this" else "Cancel Android Print Job")
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onPickImage, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.Image, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Choose picture")
+                }
+                OutlinedButton(onClick = onPickPdf, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.Description, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Choose PDF")
+                }
+            }
+
+            if (media.error != null) {
+                Text(if (easy) EasyLabels.mediaError(media.error) else media.error, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodyMedium)
+            }
+
+            HelpOptionLabel(
+                title = "Paper / Media Mode",
+                topicId = HelpTopicId.MEDIA_PRINT_MODE,
+                showHelpHints = showHelpHints,
+                fontWeight = FontWeight.Bold
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                M832Protocol.MediaCategory.entries.forEach { cat ->
+                    FilterChip(
+                        selected = media.printMode == cat,
+                        onClick = { onSetPrintMode(cat) },
+                        label = { Text(if (easy) EasyLabels.of(cat) else cat.displayName) }
+                    )
+                }
+            }
+
+            if (media.printMode == M832Protocol.MediaCategory.FANFOLD) {
+                HelpOptionLabel(
+                    title = "Fan-Fold Sheet Size",
+                    topicId = HelpTopicId.MEDIA_FANFOLD_SIZE,
+                    showHelpHints = showHelpHints
+                )
+                val fanFoldProfiles = caps.paperProfiles.filter { it.category == M832Protocol.MediaCategory.FANFOLD }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fanFoldProfiles.forEach { prof ->
+                        val isSelected = media.selectedCustomPresetId == null &&
+                            prof.id == resolvedSizeId
+                        FilterChip(
+                            selected = isSelected,
                             onClick = {
+                                val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
                                 onUpdateMedia {
-                                    it.copy(cropPreset = CropPreset.FULL_PAGE, manualCrop = ManualCropRect())
+                                    it.copy(
+                                        selectedProfileId = prof.id,
+                                        selectedProfile = legacy ?: it.selectedProfile,
+                                        selectedCustomPresetId = null
+                                    )
                                 }
-                            }
-                        ) { Text("Reset Full Image") }
+                            },
+                            label = { Text(prof.displayName) }
+                        )
                     }
-                    Text("Left Edge: ${(mc.left * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(
-                        value = mc.left.coerceIn(0f, 0.95f),
-                        onValueChange = { v ->
-                            onUpdateMedia { it.copy(manualCrop = mc.copy(left = v.coerceAtMost(mc.right - 0.05f))) }
-                        },
-                        valueRange = 0f..0.95f
-                    )
-                    Text("Top Edge: ${(mc.top * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(
-                        value = mc.top.coerceIn(0f, 0.95f),
-                        onValueChange = { v ->
-                            onUpdateMedia { it.copy(manualCrop = mc.copy(top = v.coerceAtMost(mc.bottom - 0.05f))) }
-                        },
-                        valueRange = 0f..0.95f
-                    )
-                    Text("Right Edge: ${(mc.right * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(
-                        value = mc.right.coerceIn(0.05f, 1f),
-                        onValueChange = { v ->
-                            onUpdateMedia { it.copy(manualCrop = mc.copy(right = v.coerceAtLeast(mc.left + 0.05f))) }
-                        },
-                        valueRange = 0.05f..1f
-                    )
-                    Text("Bottom Edge: ${(mc.bottom * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(
-                        value = mc.bottom.coerceIn(0.05f, 1f),
-                        onValueChange = { v ->
-                            onUpdateMedia { it.copy(manualCrop = mc.copy(bottom = v.coerceAtLeast(mc.top + 0.05f))) }
-                        },
-                        valueRange = 0.05f..1f
-                    )
-                }
-            }
-
-            if (media.printMode == M832Protocol.MediaCategory.LABEL) {
-                HelpSwitchRow(
-                    title = "Crisp Barcode Mode",
-                    subtitle = "Uses hard 1-bit threshold so barcodes never blur",
-                    topicId = HelpTopicId.MEDIA_CRISP_BARCODE,
-                    checked = media.crispBarcodeThreshold,
-                    onCheckedChange = { v -> onUpdateMedia { it.copy(crispBarcodeThreshold = v) } },
-                    showHelpHints = showHelpHints
-                )
-            }
-
-            if (media.printMode != M832Protocol.MediaCategory.BANNER) {
-                HelpOptionLabel(
-                    title = "Fit Mode",
-                    topicId = HelpTopicId.MEDIA_FIT_MODE,
-                    showHelpHints = showHelpHints
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FitMode.entries.forEach { fm ->
+                    settings.customPresets.filter { it.category == M832Protocol.MediaCategory.FANFOLD }.forEach { preset ->
                         FilterChip(
-                            selected = media.fitMode == fm,
-                            onClick = { onUpdateMedia { it.copy(fitMode = fm) } },
-                            label = { Text(fm.displayName) }
+                            selected = media.selectedCustomPresetId == preset.id,
+                            onClick = { onUpdateMedia { it.copy(selectedCustomPresetId = preset.id) } },
+                            label = { Text(preset.name) }
                         )
                     }
                 }
-                ContentScaleSelector(
-                    scalePercent = media.scalePercent,
-                    showHelpHints = showHelpHints,
-                    onScaleChange = { pct -> onUpdateMedia { it.copy(scalePercent = pct) } }
+            } else if (media.printMode == M832Protocol.MediaCategory.LABEL) {
+                HelpOptionLabel(
+                    title = "Label / Strip Size",
+                    topicId = HelpTopicId.MEDIA_LABEL_SIZE,
+                    showHelpHints = showHelpHints
                 )
+                val labelProfiles = caps.paperProfiles.filter { it.category == M832Protocol.MediaCategory.LABEL }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    labelProfiles.forEach { prof ->
+                        val isSelected = media.selectedCustomPresetId == null &&
+                            prof.id == resolvedSizeId
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
+                                onUpdateMedia {
+                                    it.copy(
+                                        selectedProfileId = prof.id,
+                                        selectedProfile = legacy ?: it.selectedProfile,
+                                        selectedCustomPresetId = null
+                                    )
+                                }
+                            },
+                            label = { Text(prof.displayName) }
+                        )
+                    }
+                    settings.customPresets.filter { it.category == M832Protocol.MediaCategory.LABEL }.forEach { preset ->
+                        FilterChip(
+                            selected = media.selectedCustomPresetId == preset.id,
+                            onClick = { onUpdateMedia { it.copy(selectedCustomPresetId = preset.id) } },
+                            label = { Text(preset.name) }
+                        )
+                    }
+                }
+            }
 
-                if (media.isPdf) {
-                    HelpOptionLabel(
-                        title = "PDF Page Range",
-                        topicId = HelpTopicId.MEDIA_PAGE_RANGE,
-                        showHelpHints = showHelpHints
-                    )
-                    OutlinedTextField(
-                        value = media.pageRangeExpr,
-                        onValueChange = { expr -> onUpdateMedia { it.copy(pageRangeExpr = expr, previewPageIndex = 0) } },
-                        label = { Text("Page Range (blank = all, e.g. 1-2, 4)") },
-                        singleLine = true,
+            if (media.uri == null) {
+                if (!easy) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         modifier = Modifier.fillMaxWidth()
-                    )
-                    HelpSwitchRow(
-                        title = "Reverse Page Order",
-                        subtitle = "Prints last page first so Page 1 lands on top",
-                        topicId = HelpTopicId.MEDIA_REVERSE_ORDER,
-                        checked = media.reverseOrder,
-                        onCheckedChange = { v -> onUpdateMedia { it.copy(reverseOrder = v, previewPageIndex = 0) } },
-                        showHelpHints = showHelpHints
-                    )
-                }
-            } else {
-                HelpSwitchRow(
-                    title = "Auto-Rotate Wide Landscape",
-                    subtitle = "Rotates wide banners 90° along the roll",
-                    topicId = HelpTopicId.MEDIA_AUTO_ROTATE,
-                    checked = media.autoRotateLandscape,
-                    onCheckedChange = { v -> onUpdateMedia { it.copy(autoRotateLandscape = v) } },
-                    showHelpHints = showHelpHints
-                )
-
-                HelpOptionLabel(
-                    title = "Poster / Mega-Banner Stitching (Tape Strips Edge-to-Edge)",
-                    topicId = HelpTopicId.MEDIA_MEGA_BANNER,
-                    showHelpHints = showHelpHints
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (1..4).forEach { tiles ->
-                        val label = "$tiles× (${String.format(Locale.US, "%.1f\"", rollWInches * tiles)})"
-                        FilterChip(
-                            selected = media.verticalTiles == tiles,
-                            onClick = { onUpdateMedia { it.copy(verticalTiles = tiles, tileIndex = 0) } },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-                if (media.verticalTiles > 1) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = media.printAllTiles,
-                            onClick = { onUpdateMedia { it.copy(printAllTiles = true) } },
-                            label = { Text("Print All ${media.verticalTiles} Strips") }
-                        )
-                        for (t in 0 until media.verticalTiles) {
-                            FilterChip(
-                                selected = !media.printAllTiles && media.tileIndex == t,
-                                onClick = { onUpdateMedia { it.copy(printAllTiles = false, tileIndex = t) } },
-                                label = { Text("Strip ${t + 1}") }
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                when (media.printMode) {
+                                    M832Protocol.MediaCategory.LABEL -> "4×6 Shipping & Custom Labels"
+                                    M832Protocol.MediaCategory.FANFOLD -> "8.5\"×11\" & A4 Fan-Fold Sheets"
+                                    M832Protocol.MediaCategory.BANNER -> "Continuous Banners (Image or PDF)"
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                when (media.printMode) {
+                                    M832Protocol.MediaCategory.LABEL ->
+                                        "• Supports Auto Smart Crop, Top ½ / Bottom ½ (for combo packing-slip PDFs), and Manual Crop.\n" +
+                                            "• Automatically rotates landscape 6×4 shipping labels to fill 4×6.\n" +
+                                            "• Crisp Barcode Mode locks pure 1-bit threshold."
+                                    M832Protocol.MediaCategory.FANFOLD ->
+                                        "• Prints each selected PDF page onto its own fan-fold sheet with Black-Mark (0x26) or Plain Pad.\n" +
+                                            "• Supports Page Range (e.g. 1-3) and Reverse Order so Page 1 lands on top."
+                                    M832Protocol.MediaCategory.BANNER ->
+                                        "• Wide landscape images auto-rotate 90° and optionally tile into 2× or 3× mega-banners.\n" +
+                                            "• Multi-page PDFs stitch seamlessly with excess page margins trimmed."
+                                },
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                     }
                 }
+            } else {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(media.displayName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val dimLine = when {
+                            easy && media.printMode == M832Protocol.MediaCategory.BANNER ->
+                                String.format(Locale.US, "%.1f\" wide × %.1f ft long", media.widthInches, media.lengthFeet)
+                            easy ->
+                                String.format(Locale.US, "%.1f\" wide × %.1f\" tall", media.widthInches, media.pageHeightInches)
+                            media.printMode == M832Protocol.MediaCategory.BANNER -> {
+                            val copyText = if (media.copies > 1) " × ${media.copies}" else ""
+                            String.format(
+                                Locale.US,
+                                "%.1f\" × %.2f ft%s • %d page(s) • %s",
+                                media.widthInches,
+                                media.lengthFeet,
+                                copyText,
+                                media.pageCount.coerceAtLeast(1),
+                                MainViewModel.formatBytes(media.estimatedBytes)
+                            )
+                            }
+                            else -> String.format(
+                                Locale.US,
+                                "%.2f\" × %.2f\" • %d page(s) × %d copy • %s",
+                                media.widthInches,
+                                media.pageHeightInches,
+                                media.pageCount.coerceAtLeast(1),
+                                media.copies,
+                                MainViewModel.formatBytes(media.estimatedBytes)
+                            )
+                        }
+                        Text(dimLine, style = MaterialTheme.typography.labelMedium)
 
-                if (media.isPdf) {
-                    HelpSwitchRow(
-                        title = "Seamless Multi-Page Stitch",
-                        subtitle = "Trims blank margins between PDF pages",
-                        topicId = HelpTopicId.MEDIA_SEAMLESS_PDF,
-                        checked = media.seamlessPdfStitch,
-                        onCheckedChange = { v -> onUpdateMedia { it.copy(seamlessPdfStitch = v) } },
-                        showHelpHints = showHelpHints
-                    )
+                        if (media.printMode != M832Protocol.MediaCategory.BANNER && media.pageCount > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        onUpdateMedia { it.copy(previewPageIndex = (it.previewPageIndex - 1).coerceAtLeast(0)) }
+                                    },
+                                    enabled = media.previewPageIndex > 0
+                                ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous Page") }
+                                Text("Page ${media.previewPageIndex + 1} of ${media.pageCount}")
+                                IconButton(
+                                    onClick = {
+                                        onUpdateMedia {
+                                            it.copy(previewPageIndex = (it.previewPageIndex + 1).coerceAtMost(media.pageCount - 1))
+                                        }
+                                    },
+                                    enabled = media.previewPageIndex < media.pageCount - 1
+                                ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next Page") }
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 260.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFDDE3EA))
+                                .padding(8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val bmp = media.previewBitmap
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Media Preview",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 240.dp)
+                                        .border(1.dp, Color.Gray)
+                                )
+                            } else {
+                                CircularProgressIndicator()
+                            }
+                        }
+                    }
                 }
-
-                HelpSwitchRow(
-                    title = "Proportional Aspect Length",
-                    subtitle = if (media.autoLength) "Scales naturally to roll width" else String.format(Locale.US, "Fit / stretch length to %.2f ft", media.fixedLengthFeet),
-                    topicId = HelpTopicId.MEDIA_BANNER_LENGTH,
-                    checked = media.autoLength,
-                    onCheckedChange = { v -> onUpdateMedia { it.copy(autoLength = v) } },
+            }
+        },
+        options = {
+            if (media.uri != null) {
+                // Live 1-bit Thermal Preview & Image Adjustments
+                HelpOptionLabel(
+                    title = "Preview & Quick Cleanup",
+                    topicId = HelpTopicId.MEDIA_QUICK_TOGGLES,
                     showHelpHints = showHelpHints
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = media.autoLength,
-                        onClick = { onUpdateMedia { it.copy(autoLength = true) } },
-                        label = { Text("Auto") }
+                    AssistChip(
+                        onClick = onAutoContrast,
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = { Text(if (easy) "Fix faded picture" else "Auto Contrast") }
                     )
-                    listOf(
-                        0.5f to "6\"",
-                        1.0f to "1 ft",
-                        2.0f to "2 ft",
-                        4.0f to "4 ft",
-                        8.0f to "8 ft"
-                    ).forEach { (ft, label) ->
-                        FilterChip(
-                            selected = !media.autoLength && abs(media.fixedLengthFeet - ft) < 0.05f,
-                            onClick = { onUpdateMedia { it.copy(autoLength = false, fixedLengthFeet = ft) } },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-                if (!media.autoLength) {
-                    Slider(
-                        value = media.fixedLengthFeet,
-                        onValueChange = { ft -> onUpdateMedia { it.copy(fixedLengthFeet = clampBannerLengthFeet(ft)) } },
-                        valueRange = 0.25f..32f
-                    )
-                }
-                ContentScaleSelector(
-                    scalePercent = media.scalePercent,
-                    showHelpHints = showHelpHints,
-                    onScaleChange = { pct -> onUpdateMedia { it.copy(scalePercent = pct) } }
-                )
-            }
-
-            HelpOptionLabel(
-                title = "Copies",
-                topicId = HelpTopicId.MEDIA_COPIES,
-                showHelpHints = showHelpHints,
-                style = MaterialTheme.typography.titleSmall,
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { onUpdateMedia { it.copy(copies = (it.copies - 1).coerceAtLeast(1)) } },
-                            enabled = media.copies > 1
-                        ) { Icon(Icons.Rounded.Remove, "Fewer Copies") }
-                        Text("${media.copies}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
-                        IconButton(
-                            onClick = { onUpdateMedia { it.copy(copies = (it.copies + 1).coerceAtMost(50)) } }
-                        ) { Icon(Icons.Rounded.Add, "More Copies") }
-                    }
-                }
-            )
-
-            // Pre-dither tone & background cleanup controls
-            val grayCutoffPct = ImageToneAnalyzer.whiteClipToGrayPercent(media.adjustments.whiteClip)
-            val brightnessText = if (media.adjustments.brightness > 0) "+${media.adjustments.brightness}" else "${media.adjustments.brightness}"
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                HelpOptionLabel(
-                    title = "Tone & Contrast",
-                    topicId = HelpTopicId.MEDIA_TONE_CONTRAST,
-                    showHelpHints = showHelpHints,
-                    trailingContent = {
-                        TextButton(
-                            onClick = onResetAdjustments,
-                            enabled = media.adjustments != M832Protocol.ImageAdjustments()
-                        ) { Text("Reset") }
-                    }
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = onAutoContrast) {
-                        Icon(
-                            Icons.Rounded.AutoFixHigh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Auto Contrast")
-                    }
                     FilterChip(
                         selected = media.adjustments.isRemoveBackgroundEnabled,
                         onClick = onToggleRemoveBackground,
-                        label = {
-                            Text(
-                                if (media.adjustments.isRemoveBackgroundEnabled) {
-                                    "Remove Background (<$grayCutoffPct% gray)"
-                                } else {
-                                    "Remove Background"
-                                }
-                            )
-                        }
+                        label = { Text(if (easy) "Clean background" else "Remove BG") }
                     )
                 }
-                Text("Brightness: $brightnessText", style = MaterialTheme.typography.bodySmall)
-                Slider(
-                    value = media.adjustments.brightness.toFloat(),
-                    onValueChange = { v ->
-                        onUpdateMedia { it.copy(adjustments = it.adjustments.copy(brightness = v.roundToInt())) }
-                    },
-                    valueRange = -80f..80f
-                )
-                Text(
-                    "Contrast: ${String.format(Locale.US, "%.1f×", media.adjustments.contrast)}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Slider(
-                    value = media.adjustments.contrast.coerceIn(0.5f, 2.5f),
-                    onValueChange = { v ->
-                        onUpdateMedia { it.copy(adjustments = it.adjustments.copy(contrast = (v * 10f).roundToInt() / 10f)) }
-                    },
-                    valueRange = 0.5f..2.5f
-                )
-                Text(
-                    if (grayCutoffPct <= 0) {
-                        "Remove Background: Off"
-                    } else {
-                        "Remove Background: < $grayCutoffPct% gray → White (luma ≥ ${media.adjustments.whiteClip})"
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Slider(
-                    value = grayCutoffPct.toFloat(),
-                    onValueChange = { v ->
-                        val nextClip = ImageToneAnalyzer.grayPercentToWhiteClip(v.roundToInt())
-                        onUpdateMedia { it.copy(adjustments = it.adjustments.copy(whiteClip = nextClip)) }
-                    },
-                    valueRange = 0f..50f
-                )
-                Text("Dither Threshold: ${media.adjustments.threshold}", style = MaterialTheme.typography.bodySmall)
-                Slider(
-                    value = media.adjustments.threshold.toFloat(),
-                    onValueChange = { v ->
-                        onUpdateMedia { it.copy(adjustments = it.adjustments.copy(threshold = v.roundToInt())) }
-                    },
-                    valueRange = 40f..220f
-                )
-            }
 
-            if (media.printMode == M832Protocol.MediaCategory.BANNER) {
-                StickerOverlaysSection(
-                    overlays = media.overlays,
-                    target = IconPickerTarget.MEDIA_OVERLAY,
-                    installedPlugins = state.installedIconPlugins,
-                    showHelpHints = showHelpHints,
-                    onPickLocalIcon = onPickLocalIcon,
-                    onPickPluginIcon = onPickPluginIcon,
-                    onUpdateOverlay = onUpdateOverlay,
-                    onRemoveOverlay = onRemoveOverlay,
-                    onOpenAddOns = onOpenAddOns
-                )
-            }
-
-            if (!hasTransport) {
-                OutlinedButton(onClick = onGoToPrinter, modifier = Modifier.fillMaxWidth()) {
-                    Text("Select a Printer First")
-                }
-            } else {
-                val printBtnLabel = when (media.printMode) {
-                    M832Protocol.MediaCategory.BANNER -> {
-                        val lenText = String.format(Locale.US, "%.2f ft", media.lengthFeet)
-                        val copySuffix = if (media.copies > 1) " × ${media.copies}" else ""
-                        when {
-                            media.verticalTiles > 1 && media.printAllTiles ->
-                                "Print Poster (${media.verticalTiles} strips • $lenText)$copySuffix"
-                            media.verticalTiles > 1 ->
-                                "Print Strip ${media.tileIndex + 1}/${media.verticalTiles} ($lenText)$copySuffix"
-                            media.copies > 1 ->
-                                "Print ${media.copies} Banners ($lenText each)"
-                            else ->
-                                "Print Banner ($lenText)"
+                if (media.printMode == M832Protocol.MediaCategory.BANNER) {
+                    HelpOptionLabel(
+                        title = "Poster / Mega-Banner Stitching (Tape Strips Edge-to-Edge)",
+                        topicId = HelpTopicId.MEDIA_MEGA_BANNER,
+                        showHelpHints = showHelpHints
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (1..4).forEach { tiles ->
+                            val label = "$tiles× (${String.format(Locale.US, "%.1f\"", rollWInches * tiles)})"
+                            FilterChip(
+                                selected = media.verticalTiles == tiles,
+                                onClick = { onUpdateMedia { it.copy(verticalTiles = tiles, tileIndex = 0) } },
+                                label = { Text(label) }
+                            )
                         }
                     }
-                    M832Protocol.MediaCategory.FANFOLD ->
-                        "Print ${media.pageCount.coerceAtLeast(1) * media.copies} Fan-Fold Sheet(s)"
-                    M832Protocol.MediaCategory.LABEL ->
-                        "Print ${media.pageCount.coerceAtLeast(1) * media.copies} Label(s)"
+                    if (media.verticalTiles > 1) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = media.printAllTiles,
+                                onClick = { onUpdateMedia { it.copy(printAllTiles = true) } },
+                                label = { Text("Print All ${media.verticalTiles} Strips") }
+                            )
+                            for (t in 0 until media.verticalTiles) {
+                                FilterChip(
+                                    selected = !media.printAllTiles && media.tileIndex == t,
+                                    onClick = { onUpdateMedia { it.copy(printAllTiles = false, tileIndex = t) } },
+                                    label = { Text("Strip ${t + 1}") }
+                                )
+                            }
+                        }
+                    }
                 }
-                Button(
-                    onClick = onPrint,
-                    enabled = !state.printStatus.isPrinting,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(Icons.Rounded.Print, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(printBtnLabel)
+
+                HelpOptionLabel(
+                    title = "Copies",
+                    topicId = HelpTopicId.MEDIA_COPIES,
+                    showHelpHints = showHelpHints,
+                    style = MaterialTheme.typography.titleSmall,
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onUpdateMedia { it.copy(copies = (it.copies - 1).coerceAtLeast(1)) } },
+                                enabled = media.copies > 1
+                            ) { Icon(Icons.Rounded.Remove, "Fewer Copies") }
+                            Text("${media.copies}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                            IconButton(
+                                onClick = { onUpdateMedia { it.copy(copies = (it.copies + 1).coerceAtMost(50)) } }
+                            ) { Icon(Icons.Rounded.Add, "More Copies") }
+                        }
+                    }
+                )
+
+                if (media.printMode == M832Protocol.MediaCategory.BANNER) {
+                    MoreOptions(label = "Add stickers") {
+                        StickerOverlaysSection(
+                            overlays = media.overlays,
+                            target = IconPickerTarget.MEDIA_OVERLAY,
+                            installedPlugins = state.installedIconPlugins,
+                            showHelpHints = showHelpHints,
+                            onPickLocalIcon = onPickLocalIcon,
+                            onPickPluginIcon = onPickPluginIcon,
+                            onUpdateOverlay = onUpdateOverlay,
+                            onRemoveOverlay = onRemoveOverlay,
+                            onOpenAddOns = onOpenAddOns
+                        )
+                    }
                 }
+
+                MoreOptions {
+                    if (media.printMode == M832Protocol.MediaCategory.FANFOLD) {
+                        if (caps.supportsBlackMark) {
+                            HelpOptionLabel(
+                                title = "Fan-Fold Sensor Mode",
+                                topicId = HelpTopicId.MEDIA_FANFOLD_SENSOR,
+                                showHelpHints = showHelpHints
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(M832Protocol.MediaType.BLACK_MARK, M832Protocol.MediaType.CUT_SHEET).forEach { mt ->
+                                    FilterChip(
+                                        selected = settings.effectiveFanFoldMediaType == mt,
+                                        onClick = { onUpdateActivePrinter { it.copy(fanFoldMediaType = mt) } },
+                                        label = { Text(if (easy) EasyLabels.of(mt) else mt.displayName) }
+                                    )
+                                }
+                            }
+                        }
+                    } else if (media.printMode == M832Protocol.MediaCategory.LABEL) {
+                        if (caps.supportsGapSensor || caps.supportsBlackMark) {
+                            HelpOptionLabel(
+                                title = "Label Sensor Mode",
+                                topicId = HelpTopicId.MEDIA_LABEL_SENSOR,
+                                showHelpHints = showHelpHints
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    M832Protocol.MediaType.GAP_LABEL,
+                                    M832Protocol.MediaType.BLACK_MARK,
+                                    M832Protocol.MediaType.CONTINUOUS
+                                ).forEach { mt ->
+                                    FilterChip(
+                                        selected = settings.effectiveLabelMediaType == mt,
+                                        onClick = { onUpdateActivePrinter { it.copy(labelMediaType = mt) } },
+                                        label = { Text(if (easy) EasyLabels.of(mt) else mt.displayName) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HelpOptionLabel(
+                        title = "Preview & Output Options",
+                        topicId = HelpTopicId.TEXT_PREVIEW_TOGGLES,
+                        showHelpHints = showHelpHints
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = media.showThermalPreview,
+                            onClick = { onUpdateMedia { it.copy(showThermalPreview = !it.showThermalPreview) } },
+                            label = { Text(if (easy) "Printer dots" else "1-Bit Preview") }
+                        )
+                        FilterChip(
+                            selected = media.adjustments.mirrorHorizontal,
+                            onClick = {
+                                onUpdateMedia {
+                                    it.copy(adjustments = it.adjustments.copy(mirrorHorizontal = !it.adjustments.mirrorHorizontal))
+                                }
+                            },
+                            label = { Text(if (easy) "Flip" else "Mirror") }
+                        )
+                        FilterChip(
+                            selected = media.adjustments.invert,
+                            onClick = {
+                                onUpdateMedia {
+                                    it.copy(adjustments = it.adjustments.copy(invert = !it.adjustments.invert))
+                                }
+                            },
+                            label = { Text(if (easy) "Swap colors" else "Invert B/W") }
+                        )
+                    }
+
+                    HelpOptionLabel(
+                        title = if (media.printMode == M832Protocol.MediaCategory.LABEL) "Label Crop / Print Area" else "Crop / Print Area",
+                        topicId = HelpTopicId.MEDIA_CROP_PRESET,
+                        showHelpHints = showHelpHints
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CropPreset.entries.forEach { cp ->
+                            FilterChip(
+                                selected = media.cropPreset == cp,
+                                onClick = { onUpdateMedia { it.copy(cropPreset = cp) } },
+                                label = { Text(if (easy) EasyLabels.of(cp) else cp.displayName) }
+                            )
+                        }
+                    }
+                    if (media.cropPreset == CropPreset.MANUAL) {
+                        val mc = media.manualCrop
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Left ${(mc.left * 100).toInt()}%, Top ${(mc.top * 100).toInt()}%, Right ${(mc.right * 100).toInt()}%, Bottom ${(mc.bottom * 100).toInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        onUpdateMedia {
+                                            it.copy(cropPreset = CropPreset.FULL_PAGE, manualCrop = ManualCropRect())
+                                        }
+                                    }
+                                ) { Text("Reset Full Image") }
+                            }
+                            Text("Left Edge: ${(mc.left * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = mc.left.coerceIn(0f, 0.95f),
+                                onValueChange = { v ->
+                                    onUpdateMedia { it.copy(manualCrop = mc.copy(left = v.coerceAtMost(mc.right - 0.05f))) }
+                                },
+                                valueRange = 0f..0.95f
+                            )
+                            Text("Top Edge: ${(mc.top * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = mc.top.coerceIn(0f, 0.95f),
+                                onValueChange = { v ->
+                                    onUpdateMedia { it.copy(manualCrop = mc.copy(top = v.coerceAtMost(mc.bottom - 0.05f))) }
+                                },
+                                valueRange = 0f..0.95f
+                            )
+                            Text("Right Edge: ${(mc.right * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = mc.right.coerceIn(0.05f, 1f),
+                                onValueChange = { v ->
+                                    onUpdateMedia { it.copy(manualCrop = mc.copy(right = v.coerceAtLeast(mc.left + 0.05f))) }
+                                },
+                                valueRange = 0.05f..1f
+                            )
+                            Text("Bottom Edge: ${(mc.bottom * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = mc.bottom.coerceIn(0.05f, 1f),
+                                onValueChange = { v ->
+                                    onUpdateMedia { it.copy(manualCrop = mc.copy(bottom = v.coerceAtLeast(mc.top + 0.05f))) }
+                                },
+                                valueRange = 0.05f..1f
+                            )
+                        }
+                    }
+
+                    if (media.printMode == M832Protocol.MediaCategory.LABEL) {
+                        HelpSwitchRow(
+                            title = "Crisp Barcode Mode",
+                            subtitle = "Uses hard 1-bit threshold so barcodes never blur",
+                            topicId = HelpTopicId.MEDIA_CRISP_BARCODE,
+                            checked = media.crispBarcodeThreshold,
+                            onCheckedChange = { v -> onUpdateMedia { it.copy(crispBarcodeThreshold = v) } },
+                            showHelpHints = showHelpHints
+                        )
+                    }
+
+                    if (media.printMode != M832Protocol.MediaCategory.BANNER) {
+                        HelpOptionLabel(
+                            title = "Fit Mode",
+                            topicId = HelpTopicId.MEDIA_FIT_MODE,
+                            showHelpHints = showHelpHints
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FitMode.entries.forEach { fm ->
+                                FilterChip(
+                                    selected = media.fitMode == fm,
+                                    onClick = { onUpdateMedia { it.copy(fitMode = fm) } },
+                                    label = { Text(fm.displayName) }
+                                )
+                            }
+                        }
+                        ContentScaleSelector(
+                            scalePercent = media.scalePercent,
+                            showHelpHints = showHelpHints,
+                            onScaleChange = { pct -> onUpdateMedia { it.copy(scalePercent = pct) } }
+                        )
+
+                        if (media.isPdf) {
+                            HelpOptionLabel(
+                                title = "PDF Page Range",
+                                topicId = HelpTopicId.MEDIA_PAGE_RANGE,
+                                showHelpHints = showHelpHints
+                            )
+                            OutlinedTextField(
+                                value = media.pageRangeExpr,
+                                onValueChange = { expr -> onUpdateMedia { it.copy(pageRangeExpr = expr, previewPageIndex = 0) } },
+                                label = { Text("Page Range (blank = all, e.g. 1-2, 4)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            HelpSwitchRow(
+                                title = "Reverse Page Order",
+                                subtitle = "Prints last page first so Page 1 lands on top",
+                                topicId = HelpTopicId.MEDIA_REVERSE_ORDER,
+                                checked = media.reverseOrder,
+                                onCheckedChange = { v -> onUpdateMedia { it.copy(reverseOrder = v, previewPageIndex = 0) } },
+                                showHelpHints = showHelpHints
+                            )
+                        }
+                    } else {
+                        HelpSwitchRow(
+                            title = "Auto-Rotate Wide Landscape",
+                            subtitle = "Rotates wide banners 90° along the roll",
+                            topicId = HelpTopicId.MEDIA_AUTO_ROTATE,
+                            checked = media.autoRotateLandscape,
+                            onCheckedChange = { v -> onUpdateMedia { it.copy(autoRotateLandscape = v) } },
+                            showHelpHints = showHelpHints
+                        )
+
+                        if (media.isPdf) {
+                            HelpSwitchRow(
+                                title = "Seamless Multi-Page Stitch",
+                                subtitle = "Trims blank margins between PDF pages",
+                                topicId = HelpTopicId.MEDIA_SEAMLESS_PDF,
+                                checked = media.seamlessPdfStitch,
+                                onCheckedChange = { v -> onUpdateMedia { it.copy(seamlessPdfStitch = v) } },
+                                showHelpHints = showHelpHints
+                            )
+                        }
+
+                        HelpSwitchRow(
+                            title = "Proportional Aspect Length",
+                            subtitle = if (media.autoLength) "Scales naturally to roll width" else String.format(Locale.US, "Fit / stretch length to %.2f ft", media.fixedLengthFeet),
+                            topicId = HelpTopicId.MEDIA_BANNER_LENGTH,
+                            checked = media.autoLength,
+                            onCheckedChange = { v -> onUpdateMedia { it.copy(autoLength = v) } },
+                            showHelpHints = showHelpHints
+                        )
+                        if (!media.autoLength) {
+                            if (easy) Text(String.format(Locale.US, "Length: %.1f ft", media.fixedLengthFeet))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    0.5f to "6\"",
+                                    1.0f to "1 ft",
+                                    2.0f to "2 ft",
+                                    4.0f to "4 ft",
+                                    8.0f to "8 ft"
+                                ).forEach { (ft, label) ->
+                                    FilterChip(
+                                        selected = !media.autoLength && abs(media.fixedLengthFeet - ft) < 0.05f,
+                                        onClick = { onUpdateMedia { it.copy(autoLength = false, fixedLengthFeet = ft) } },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+                            Slider(
+                                value = media.fixedLengthFeet,
+                                onValueChange = { ft -> onUpdateMedia { it.copy(fixedLengthFeet = clampBannerLengthFeet(ft)) } },
+                                valueRange = 0.25f..32f
+                            )
+                        }
+                        ContentScaleSelector(
+                            scalePercent = media.scalePercent,
+                            showHelpHints = showHelpHints,
+                            onScaleChange = { pct -> onUpdateMedia { it.copy(scalePercent = pct) } }
+                        )
+                    }
+
+                    // Pre-dither tone & background cleanup controls
+                    val grayCutoffPct = ImageToneAnalyzer.whiteClipToGrayPercent(media.adjustments.whiteClip)
+                    val brightnessText = if (media.adjustments.brightness > 0) "+${media.adjustments.brightness}" else "${media.adjustments.brightness}"
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        HelpOptionLabel(
+                            title = "Tone & Contrast",
+                            topicId = HelpTopicId.MEDIA_TONE_CONTRAST,
+                            showHelpHints = showHelpHints,
+                            trailingContent = {
+                                TextButton(
+                                    onClick = onResetAdjustments,
+                                    enabled = media.adjustments != M832Protocol.ImageAdjustments()
+                                ) { Text("Reset") }
+                            }
+                        )
+                        Text("Brightness: $brightnessText", style = MaterialTheme.typography.bodySmall)
+                        Slider(
+                            value = media.adjustments.brightness.toFloat(),
+                            onValueChange = { v ->
+                                onUpdateMedia { it.copy(adjustments = it.adjustments.copy(brightness = v.roundToInt())) }
+                            },
+                            valueRange = -80f..80f
+                        )
+                        Text(
+                            "Contrast: ${String.format(Locale.US, "%.1f×", media.adjustments.contrast)}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Slider(
+                            value = media.adjustments.contrast.coerceIn(0.5f, 2.5f),
+                            onValueChange = { v ->
+                                onUpdateMedia { it.copy(adjustments = it.adjustments.copy(contrast = (v * 10f).roundToInt() / 10f)) }
+                            },
+                            valueRange = 0.5f..2.5f
+                        )
+                        Text(
+                            if (grayCutoffPct <= 0) {
+                                if (easy) "Clean background: Off" else "Remove Background: Off"
+                            } else {
+                                if (easy) "Clean background: $grayCutoffPct%"
+                                else "Remove Background: < $grayCutoffPct% gray → White (luma ≥ ${media.adjustments.whiteClip})"
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Slider(
+                            value = grayCutoffPct.toFloat(),
+                            onValueChange = { v ->
+                                val nextClip = ImageToneAnalyzer.grayPercentToWhiteClip(v.roundToInt())
+                                onUpdateMedia { it.copy(adjustments = it.adjustments.copy(whiteClip = nextClip)) }
+                            },
+                            valueRange = 0f..50f
+                        )
+                        Text(if (easy) "Black and white cut-off (threshold): ${media.adjustments.threshold}" else "Dither Threshold: ${media.adjustments.threshold}", style = MaterialTheme.typography.bodySmall)
+                        Slider(
+                            value = media.adjustments.threshold.toFloat(),
+                            onValueChange = { v ->
+                                onUpdateMedia { it.copy(adjustments = it.adjustments.copy(threshold = v.roundToInt())) }
+                            },
+                            valueRange = 40f..220f
+                        )
+                    }
+                }
+            } else if (media.printMode != M832Protocol.MediaCategory.BANNER) {
+                val hasSensorOption = when (media.printMode) {
+                    M832Protocol.MediaCategory.FANFOLD -> caps.supportsBlackMark
+                    M832Protocol.MediaCategory.LABEL -> caps.supportsGapSensor || caps.supportsBlackMark
+                    M832Protocol.MediaCategory.BANNER -> false
+                }
+                if (hasSensorOption) {
+                    MoreOptions {
+                        if (media.printMode == M832Protocol.MediaCategory.FANFOLD) {
+                            if (caps.supportsBlackMark) {
+                                HelpOptionLabel(
+                                    title = "Fan-Fold Sensor Mode",
+                                    topicId = HelpTopicId.MEDIA_FANFOLD_SENSOR,
+                                    showHelpHints = showHelpHints
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(M832Protocol.MediaType.BLACK_MARK, M832Protocol.MediaType.CUT_SHEET).forEach { mt ->
+                                        FilterChip(
+                                            selected = settings.effectiveFanFoldMediaType == mt,
+                                            onClick = { onUpdateActivePrinter { it.copy(fanFoldMediaType = mt) } },
+                                            label = { Text(if (easy) EasyLabels.of(mt) else mt.displayName) }
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (media.printMode == M832Protocol.MediaCategory.LABEL) {
+                            if (caps.supportsGapSensor || caps.supportsBlackMark) {
+                                HelpOptionLabel(
+                                    title = "Label Sensor Mode",
+                                    topicId = HelpTopicId.MEDIA_LABEL_SENSOR,
+                                    showHelpHints = showHelpHints
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(
+                                        M832Protocol.MediaType.GAP_LABEL,
+                                        M832Protocol.MediaType.BLACK_MARK,
+                                        M832Protocol.MediaType.CONTINUOUS
+                                    ).forEach { mt ->
+                                        FilterChip(
+                                            selected = settings.effectiveLabelMediaType == mt,
+                                            onClick = { onUpdateActivePrinter { it.copy(labelMediaType = mt) } },
+                                            label = { Text(if (easy) EasyLabels.of(mt) else mt.displayName) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        footer = {
+            PrintFooter(
+                hasPrinter = hasTransport,
+                enabled = !state.printStatus.isPrinting && media.uri != null,
+                label = mediaPrintLabel(media),
+                onPrint = onPrint,
+                onGoToPrinter = onGoToPrinter
+            )
+        }
+    )
+}
+
+private fun mediaPrintLabel(media: MediaSelectionState): String {
+    if (media.uri == null) return "Choose something to print"
+    val total = media.pageCount.coerceAtLeast(1) * media.copies
+    return when (media.printMode) {
+        M832Protocol.MediaCategory.FANFOLD -> if (total == 1) "Print 1 sheet" else "Print $total sheets"
+        M832Protocol.MediaCategory.LABEL -> if (total == 1) "Print 1 label" else "Print $total labels"
+        M832Protocol.MediaCategory.BANNER -> {
+            val length = String.format(Locale.US, "%.1f ft", media.lengthFeet)
+            val copies = if (media.copies > 1) " × ${media.copies}" else ""
+            when {
+                media.verticalTiles > 1 && media.printAllTiles -> "Print poster (${media.verticalTiles} strips, $length)$copies"
+                media.verticalTiles > 1 -> "Print strip ${media.tileIndex + 1} of ${media.verticalTiles} ($length)$copies"
+                else -> "Print banner ($length)$copies"
             }
         }
     }
@@ -1803,257 +1953,259 @@ private fun LabelMakerTab(
     onGoToPrinter: () -> Unit
 ) {
     val lm = state.labelMakerState
+    val resolvedSizeId = state.settings.effectiveCapabilities.paperProfiles
+        .resolveSelected(M832Protocol.MediaCategory.LABEL, lm.selectedProfileId, lm.selectedProfile.name)?.id
     val cfg = lm.config
     val settings = state.settings
     val caps = settings.effectiveCapabilities
     val active = settings.activePrinter
+    val easy = LocalEasyMode.current
     val hasTransport = active?.hasEndpoint == true || settings.printerMac != null || settings.selectedUsbDeviceId != null
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        TabHelpBanner(
-            topicId = HelpTopicId.TAB_MAKER,
-            showHelpHints = showHelpHints,
-            onOpenAppGuide = onOpenAppGuide
-        )
+    StudioTabLayout(
+        main = {
+            TabHelpBanner(
+                topicId = HelpTopicId.TAB_MAKER,
+                showHelpHints = showHelpHints,
+                onOpenAppGuide = onOpenAppGuide
+            )
 
-        HelpOptionLabel(
-            title = "Label Template",
-            topicId = HelpTopicId.MAKER_TEMPLATE,
-            showHelpHints = showHelpHints,
-            fontWeight = FontWeight.Bold
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LabelTemplate.entries.forEach { tpl ->
-                FilterChip(
-                    selected = cfg.template == tpl,
-                    onClick = { onUpdateLabelMaker { it.copy(config = it.config.copy(template = tpl)) } },
-                    label = { Text(tpl.displayName) }
-                )
-            }
-        }
-
-        HelpOptionLabel(
-            title = "Target Label Size",
-            topicId = HelpTopicId.MAKER_LABEL_SIZE,
-            showHelpHints = showHelpHints
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            caps.paperProfiles
-                .filter { it.category == M832Protocol.MediaCategory.LABEL }
-                .forEach { prof ->
-                    val isSelected = lm.selectedCustomPresetId == null &&
-                        (lm.selectedProfileId == prof.id || (lm.selectedProfileId == null && lm.selectedProfile.name == prof.id))
+            HelpOptionLabel(
+                title = "Label Template",
+                topicId = HelpTopicId.MAKER_TEMPLATE,
+                showHelpHints = showHelpHints,
+                fontWeight = FontWeight.Bold
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabelTemplate.entries.forEach { tpl ->
                     FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
-                            onUpdateLabelMaker {
-                                it.copy(
-                                    selectedProfileId = prof.id,
-                                    selectedProfile = legacy ?: it.selectedProfile,
-                                    selectedCustomPresetId = null
-                                )
-                            }
-                        },
-                        label = { Text(prof.displayName) }
+                        selected = cfg.template == tpl,
+                        onClick = { onUpdateLabelMaker { it.copy(config = it.config.copy(template = tpl)) } },
+                        label = { Text(if (easy) EasyLabels.of(tpl) else tpl.displayName) }
                     )
                 }
-            settings.customPresets.filter { it.category == M832Protocol.MediaCategory.LABEL }.forEach { preset ->
-                FilterChip(
-                    selected = lm.selectedCustomPresetId == preset.id,
-                    onClick = { onUpdateLabelMaker { it.copy(selectedCustomPresetId = preset.id) } },
-                    label = { Text(preset.name) }
-                )
             }
-        }
 
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Label Preview (${settings.effectiveDpi} DPI)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Text(MainViewModel.formatBytes(lm.estimatedBytes), style = MaterialTheme.typography.labelMedium)
-                }
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 240.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFDDE3EA))
-                        .padding(8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val bmp = lm.previewBitmap
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Label Preview",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .heightIn(max = 220.dp)
-                                .border(1.dp, Color.Gray)
-                        )
-                    } else {
-                        CircularProgressIndicator()
-                    }
-                }
-            }
-        }
-
-        when (cfg.template) {
-            LabelTemplate.QR_TEXT, LabelTemplate.BARCODE_128, LabelTemplate.STORAGE_BIN -> {
-                OutlinedTextField(
-                    value = cfg.title,
-                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(title = v)) } },
-                    label = { Text("Headline / Label Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = cfg.subtitle,
-                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(subtitle = v)) } },
-                    label = { Text("Subtitle (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = cfg.payload,
-                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(payload = v)) } },
-                    label = { Text(if (cfg.template == LabelTemplate.BARCODE_128) "Barcode Value" else "QR Data / URL (optional for Bin)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            LabelTemplate.WIFI_QR -> {
-                OutlinedTextField(
-                    value = cfg.wifiSsid,
-                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(wifiSsid = v)) } },
-                    label = { Text("Wi-Fi Network Name (SSID)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = cfg.wifiPassword,
-                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(wifiPassword = v)) } },
-                    label = { Text("Wi-Fi Password") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                HelpOptionLabel(
-                    title = "Wi-Fi Security",
-                    topicId = HelpTopicId.MAKER_WIFI_SECURITY,
-                    showHelpHints = showHelpHints
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("WPA", "WEP", "NONE").forEach { sec ->
+            HelpOptionLabel(
+                title = "Target Label Size",
+                topicId = HelpTopicId.MAKER_LABEL_SIZE,
+                showHelpHints = showHelpHints
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                caps.paperProfiles
+                    .filter { it.category == M832Protocol.MediaCategory.LABEL }
+                    .forEach { prof ->
+                        val isSelected = lm.selectedCustomPresetId == null &&
+                            prof.id == resolvedSizeId
                         FilterChip(
-                            selected = cfg.wifiSecurity == sec,
-                            onClick = { onUpdateLabelMaker { it.copy(config = it.config.copy(wifiSecurity = sec)) } },
-                            label = { Text(if (sec == "NONE") "Open" else sec) }
+                            selected = isSelected,
+                            onClick = {
+                                val legacy = runCatching { M832Protocol.PaperProfile.valueOf(prof.id) }.getOrNull()
+                                onUpdateLabelMaker {
+                                    it.copy(
+                                        selectedProfileId = prof.id,
+                                        selectedProfile = legacy ?: it.selectedProfile,
+                                        selectedCustomPresetId = null
+                                    )
+                                }
+                            },
+                            label = { Text(prof.displayName) }
                         )
+                    }
+                settings.customPresets.filter { it.category == M832Protocol.MediaCategory.LABEL }.forEach { preset ->
+                    FilterChip(
+                        selected = lm.selectedCustomPresetId == preset.id,
+                        onClick = { onUpdateLabelMaker { it.copy(selectedCustomPresetId = preset.id) } },
+                        label = { Text(preset.name) }
+                    )
+                }
+            }
+
+            when (cfg.template) {
+                LabelTemplate.QR_TEXT, LabelTemplate.BARCODE_128, LabelTemplate.STORAGE_BIN -> {
+                    OutlinedTextField(
+                        value = cfg.title,
+                        onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(title = v)) } },
+                        label = { Text(if (easy) "Title" else "Headline / Label Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = cfg.subtitle,
+                        onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(subtitle = v)) } },
+                        label = { Text(if (easy) "Smaller text (optional)" else "Subtitle (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = cfg.payload,
+                        onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(payload = v)) } },
+                        label = {
+                            Text(
+                                when {
+                                    cfg.template == LabelTemplate.BARCODE_128 -> if (easy) "Letters or numbers for the barcode" else "Barcode Value"
+                                    !easy -> "QR Data / URL (optional for Bin)"
+                                    cfg.template == LabelTemplate.STORAGE_BIN -> "Link for a QR code (optional)"
+                                    else -> "Link or message for the QR code"
+                                }
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                LabelTemplate.WIFI_QR -> {
+                    OutlinedTextField(
+                        value = cfg.wifiSsid,
+                        onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(wifiSsid = v)) } },
+                        label = { Text("Wi-Fi name (SSID)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = cfg.wifiPassword,
+                        onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(wifiPassword = v)) } },
+                        label = { Text("Wi-Fi Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    HelpOptionLabel(
+                        title = "Wi-Fi Security",
+                        topicId = HelpTopicId.MAKER_WIFI_SECURITY,
+                        showHelpHints = showHelpHints
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("WPA", "WEP", "NONE").forEach { sec ->
+                            FilterChip(
+                                selected = cfg.wifiSecurity == sec,
+                                onClick = { onUpdateLabelMaker { it.copy(config = it.config.copy(wifiSecurity = sec)) } },
+                                label = { Text(if (sec == "NONE") "Open" else sec) }
+                            )
+                        }
+                    }
+                }
+                LabelTemplate.ADDRESS -> {
+                    OutlinedTextField(
+                        value = cfg.addressFrom,
+                        onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(addressFrom = v)) } },
+                        label = { Text("From (Return Address)") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = cfg.addressTo,
+                        onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(addressTo = v)) } },
+                        label = { Text("To (Recipient Address)") },
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        options = {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(if (easy) "Preview" else "Label Preview (${settings.effectiveDpi} DPI)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        if (!easy) Text(MainViewModel.formatBytes(lm.estimatedBytes), style = MaterialTheme.typography.labelMedium)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 240.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFDDE3EA))
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = lm.previewBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Label Preview",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .heightIn(max = 220.dp)
+                                    .border(1.dp, Color.Gray)
+                            )
+                        } else {
+                            CircularProgressIndicator()
+                        }
                     }
                 }
             }
-            LabelTemplate.ADDRESS -> {
-                OutlinedTextField(
-                    value = cfg.addressFrom,
-                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(addressFrom = v)) } },
-                    label = { Text("From (Return Address)") },
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = cfg.addressTo,
-                    onValueChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(addressTo = v)) } },
-                    label = { Text("To (Recipient Address)") },
-                    minLines = 3,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
 
-        HelpSwitchRow(
-            title = "Border Frame",
-            topicId = HelpTopicId.MAKER_BORDER_FRAME,
-            checked = cfg.includeBorder,
-            onCheckedChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(includeBorder = v)) } },
-            showHelpHints = showHelpHints
-        )
-
-        SmartLabelBadgeSection(
-            badge = cfg.badgeIcon,
-            installedPlugins = state.installedIconPlugins,
-            showHelpHints = showHelpHints,
-            onUpdateBadge = { nextBadge -> onUpdateLabelMaker { it.copy(config = it.config.copy(badgeIcon = nextBadge)) } },
-            onPickLocalIcon = onPickLocalIcon,
-            onPickPluginIcon = onPickPluginIcon,
-            onOpenAddOns = onOpenAddOns
-        )
-
-        StickerOverlaysSection(
-            overlays = cfg.overlays,
-            target = IconPickerTarget.LABEL_OVERLAY,
-            installedPlugins = state.installedIconPlugins,
-            showHelpHints = showHelpHints,
-            onPickLocalIcon = onPickLocalIcon,
-            onPickPluginIcon = onPickPluginIcon,
-            onUpdateOverlay = onUpdateOverlay,
-            onRemoveOverlay = onRemoveOverlay,
-            onOpenAddOns = onOpenAddOns
-        )
-
-        HelpOptionLabel(
-            title = "Copies",
-            topicId = HelpTopicId.MAKER_COPIES,
-            showHelpHints = showHelpHints,
-            style = MaterialTheme.typography.titleSmall,
-            trailingContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onUpdateLabelMaker { it.copy(copies = (it.copies - 1).coerceAtLeast(1)) } },
-                        enabled = lm.copies > 1
-                    ) { Icon(Icons.Rounded.Remove, "Fewer") }
-                    Text("${lm.copies}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
-                    IconButton(
-                        onClick = { onUpdateLabelMaker { it.copy(copies = (it.copies + 1).coerceAtMost(50)) } }
-                    ) { Icon(Icons.Rounded.Add, "More") }
+            HelpOptionLabel(
+                title = "Copies",
+                topicId = HelpTopicId.MAKER_COPIES,
+                showHelpHints = showHelpHints,
+                style = MaterialTheme.typography.titleSmall,
+                trailingContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { onUpdateLabelMaker { it.copy(copies = (it.copies - 1).coerceAtLeast(1)) } },
+                            enabled = lm.copies > 1
+                        ) { Icon(Icons.Rounded.Remove, "Fewer") }
+                        Text("${lm.copies}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                        IconButton(
+                            onClick = { onUpdateLabelMaker { it.copy(copies = (it.copies + 1).coerceAtMost(50)) } }
+                        ) { Icon(Icons.Rounded.Add, "More") }
+                    }
                 }
-            }
-        )
+            )
 
-        if (!hasTransport) {
-            OutlinedButton(onClick = onGoToPrinter, modifier = Modifier.fillMaxWidth()) {
-                Text("Select a Printer First")
+            HelpSwitchRow(
+                title = "Border Frame",
+                topicId = HelpTopicId.MAKER_BORDER_FRAME,
+                checked = cfg.includeBorder,
+                onCheckedChange = { v -> onUpdateLabelMaker { it.copy(config = it.config.copy(includeBorder = v)) } },
+                showHelpHints = showHelpHints
+            )
+
+            MoreOptions(label = "Add icons and stickers") {
+                SmartLabelBadgeSection(
+                    badge = cfg.badgeIcon,
+                    installedPlugins = state.installedIconPlugins,
+                    showHelpHints = showHelpHints,
+                    onUpdateBadge = { nextBadge -> onUpdateLabelMaker { it.copy(config = it.config.copy(badgeIcon = nextBadge)) } },
+                    onPickLocalIcon = onPickLocalIcon,
+                    onPickPluginIcon = onPickPluginIcon,
+                    onOpenAddOns = onOpenAddOns
+                )
+
+                StickerOverlaysSection(
+                    overlays = cfg.overlays,
+                    target = IconPickerTarget.LABEL_OVERLAY,
+                    installedPlugins = state.installedIconPlugins,
+                    showHelpHints = showHelpHints,
+                    onPickLocalIcon = onPickLocalIcon,
+                    onPickPluginIcon = onPickPluginIcon,
+                    onUpdateOverlay = onUpdateOverlay,
+                    onRemoveOverlay = onRemoveOverlay,
+                    onOpenAddOns = onOpenAddOns
+                )
             }
-        } else {
-            Button(
-                onClick = onPrint,
+        },
+        footer = {
+            PrintFooter(
+                hasPrinter = hasTransport,
                 enabled = !state.printStatus.isPrinting,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                Icon(Icons.Rounded.Print, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Print ${lm.copies} Label(s)")
-            }
+                label = if (lm.copies == 1) "Print 1 label" else "Print ${lm.copies} labels",
+                onPrint = onPrint,
+                onGoToPrinter = onGoToPrinter
+            )
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2086,6 +2238,19 @@ private fun PrinterTab(
     val hasTransport = activePrinter?.hasEndpoint == true ||
         settings.printerMac != null ||
         settings.selectedUsbDeviceId != null
+
+    var pendingRemoval by remember { mutableStateOf<SavedPrinterProfile?>(null) }
+
+    pendingRemoval?.let { profile ->
+        RemovePrinterDialog(
+            printerName = profile.name,
+            onConfirm = {
+                onDeleteSavedPrinter(profile.id)
+                pendingRemoval = null
+            },
+            onDismiss = { pendingRemoval = null }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -2186,8 +2351,8 @@ private fun PrinterTab(
                             )
                             Text(endpointLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
                         }
-                        IconButton(onClick = { onDeleteSavedPrinter(profile.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Remove Printer")
+                        IconButton(onClick = { pendingRemoval = profile }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Remove ${profile.name}")
                         }
                     }
                 }
@@ -2689,6 +2854,7 @@ private fun DriverSettingsTab(
     state: MainUiState,
     showHelpHints: Boolean,
     onSetShowHelpHints: (Boolean) -> Unit,
+    onSetAdvancedMode: (Boolean) -> Unit,
     onOpenAppGuide: () -> Unit,
     onUpdateSettings: ((DriverSettings) -> DriverSettings) -> Unit,
     onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
@@ -2747,6 +2913,7 @@ private fun DriverSettingsTab(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Feature Help & Navigation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                AdvancedModeSwitch(checked = true, onCheckedChange = onSetAdvancedMode)
                 HelpSwitchRow(
                     title = "Show Inline Help Hints",
                     topicId = HelpTopicId.DRIVER_HELP_HINTS,

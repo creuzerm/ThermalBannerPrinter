@@ -1,0 +1,6 @@
+# Windows and Linux agents share this repo: keep line endings stable.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.webp binary
