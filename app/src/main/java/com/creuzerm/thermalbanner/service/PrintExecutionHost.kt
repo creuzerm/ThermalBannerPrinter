@@ -118,11 +118,10 @@ class PrintExecutionHost private constructor(private val app: Application) {
             block(run)
         }
         run.job.invokeOnCompletion {
-            if (current.compareAndSet(run, null)) {
-                if (!hasOpenScreen) releasePrinters()
-                // Android may refuse to start the service again now, so keep it up while a printer finishes.
-                if (!isPrinting) PrintForegroundService.stop(app)
-            }
+            if (current.compareAndSet(run, null) && !hasOpenScreen) releasePrinters()
+            // Android may refuse to start the service again now, so keep it up while a printer finishes.
+            // A cancelled print stops it here too: its last progress update may have started it again.
+            if (!isPrinting) PrintForegroundService.stop(app)
         }
         run.job.start()
     }

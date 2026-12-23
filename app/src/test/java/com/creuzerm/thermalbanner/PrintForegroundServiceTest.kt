@@ -6,7 +6,12 @@ import android.app.NotificationManager
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.creuzerm.thermalbanner.service.PrintExecutionHost
 import com.creuzerm.thermalbanner.service.PrintForegroundService
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,5 +93,25 @@ class PrintForegroundServiceTest {
         assertNull(shadowOf(app).nextStoppedService)
         up = bringUp()
         assertTrue("it stops itself as soon as it is up", shadowOf(up!!.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun aProgressUpdateThatArrivesJustAfterCancel_doesNotLeaveTheNotificationUp() {
+        val host = PrintExecutionHost.get(app)
+        val cancelled = CompletableDeferred<Unit>()
+        host.launchPrint("Printing") {
+            try {
+                awaitCancellation()
+            } finally {
+                withContext(NonCancellable) { cancelled.await() }
+                // What an update does that had passed its "still printing" check when Cancel was tapped.
+                PrintForegroundService.startOrUpdate(app, "Printing", 0.5f)
+            }
+        }
+        host.cancelPrint()
+        cancelled.complete(Unit)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        up = bringUp()
+        assertTrue("nothing is printing, so it stops itself", shadowOf(up!!.get()).isStoppedBySelf)
     }
 }
