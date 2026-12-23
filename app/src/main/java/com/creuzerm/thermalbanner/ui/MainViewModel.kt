@@ -2217,7 +2217,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 paperLengthMm = paperLengthMm,
                 autoDynamicDrain = if (drainOverride != null) false else profile.autoDynamicDrain,
                 estimatedSpeedMmPerSec = profile.estimatedSpeedMmPerSec,
-                keepConnected = { profile.keepConnected && printHost.hasOpenScreen },
+                keepConnected = profile.keepConnected,
                 idleDisconnectMinutes = profile.idleDisconnectMinutes,
                 enableCompletionFence = enableCompletionFence,
                 skipDrainSignal = run.newSkipDrainSignal(),

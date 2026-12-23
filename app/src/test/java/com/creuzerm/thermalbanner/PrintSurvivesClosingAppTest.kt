@@ -250,4 +250,18 @@ class PrintSurvivesClosingAppTest {
         second.vm.printCalibrationStrip()
         waitFor("the next print") { bytesPrinted > before }
     }
+
+    @Test
+    fun closingTheApp_betweenTheLastByteAndTheEndOfTheJob_waitsForThePrinterThenLetsItGo() {
+        savePrinter(keepConnected = true, drainSec = 5)
+        val screen = Screen()
+        startPrintAndWaitForPaper(screen)
+        waitFor("the last byte") { screen.status.bytesSent >= screen.status.totalBytes }
+        val sentAt = System.nanoTime()
+        assertTrue("the job itself is not over yet", screen.status.isPrinting)
+        screen.close()
+        waitFor("the printer to be let go") { FakePrinterSocket.openLinks == 0 }
+        val waitedMs = (System.nanoTime() - sentAt) / 1_000_000
+        assertTrue("let go after only $waitedMs ms", waitedMs >= 4_500)
+    }
 }

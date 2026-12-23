@@ -67,7 +67,7 @@ class PrintExecutionHost private constructor(private val app: Application) {
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
 
     val isPrinting: Boolean get() = current.get() != null
-    val hasOpenScreen: Boolean get() = openScreens.get() > 0
+    private val hasOpenScreen: Boolean get() = openScreens.get() > 0
 
     fun onScreenOpened() {
         openScreens.incrementAndGet()
@@ -77,12 +77,19 @@ class PrintExecutionHost private constructor(private val app: Application) {
     fun onScreenClosed() {
         if (openScreens.decrementAndGet() == 0 && !isPrinting) {
             _status.value = PrintStatus()
-            if (transport.heldDrainRemainingMs() > 0L) letPrinterFinish() else transport.disconnectAll()
+            releasePrinters()
         }
     }
 
-    /** Dropping a kept-open link would cut off what the printer still holds, so wait for that first. */
-    private fun letPrinterFinish() {
+    /**
+     * Drops kept-open links once no screen needs them. That would cut off what a printer still holds,
+     * so if one is still printing this waits for it first, as a run of its own.
+     */
+    private fun releasePrinters() {
+        if (transport.heldDrainRemainingMs() <= 0L) {
+            transport.disconnectAll()
+            return
+        }
         val reopened = CompletableDeferred<Unit>().also { screenReopened = it }
         launchPrint { run ->
             try {
@@ -106,7 +113,11 @@ class PrintExecutionHost private constructor(private val app: Application) {
         if (!current.compareAndSet(null, run)) return
         run.job = scope.launch(start = CoroutineStart.LAZY) { block(run) }
         run.job.invokeOnCompletion {
-            if (current.compareAndSet(run, null)) PrintForegroundService.stop(app)
+            if (current.compareAndSet(run, null)) {
+                if (!hasOpenScreen) releasePrinters()
+                // Android may refuse to start the service again now, so keep it up while a printer finishes.
+                if (!isPrinting) PrintForegroundService.stop(app)
+            }
         }
         run.job.start()
     }
