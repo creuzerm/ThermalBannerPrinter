@@ -46,6 +46,8 @@
 ## Icon Plugin Contract & Hybrid Renderer
 - Keep `com.creuzerm.thermalbanner` strictly zero-`INTERNET` (enforced by CI `aapt2` gate); discover plugins via `<queries>` (`ACTION_ICON_PACK`, `ACTION_PICK_ICON`, `obtainium://`) and run `SvgSanitizer` (JAXP allowlist + Game-icons black-bg strip) on all SVG inputs.
 - Keep pure-Kotlin icon layout math, Obtainium deep-link encoding, and sanitization covered in `IconPluginAndLayoutTddTest`, and render bookends/badges/overlays inside the `256`-row band budget via bounded `IconSpriteCache`.
+- Treat every URI another app hands over (Share, Open with, icon-plugin picker results) as untrusted: check it with `IncomingUriPolicy` before opening it (`content://` from other apps' providers only; no `file://`, no own providers). Covered by `IncomingUriPolicyTest` and `ShareIntoAppTest`.
+- A mutable `PendingIntent` must wrap an explicit `Intent` (`setPackage(context.packageName)`), as the USB permission request does; Android 14 rejects implicit ones.
 - Keep privacy-safe `EXTRA_CONTEXT_TEXT` context extraction (`IconPluginContract.extractBannerContextText`, `extractLabelContextText`, `extractMediaContextText`—never passing Wi-Fi passwords, personal street addresses, or generic camera filenames) covered in `IconContextSeedingTddTest`.
 
 ## Verification & Obtainium Release Pipeline
@@ -59,4 +61,5 @@
   - Changes only to docs, tests, or CI are never released on their own.
 - Never reuse or lower a version: Android refuses the update. Keep minor and patch at 99 or below, because `versionCode` is `major * 10000 + minor * 100 + patch`.
 - Annotated `v*` tags trigger `.github/workflows/release.yml`, signing the release APK with repository `ANDROID_KEYSTORE_*` secrets backed by a persistent PKCS12 keystore stored **outside** the repository (never commit keystores or credential files).
+- Workflows default to `permissions: contents: read`, grant write scopes per job, and check out with `persist-credentials: false`. Pass `${{ }}` values into `run:` scripts through `env:`, never inline, and give signing secrets only to the step that builds. `release.yml` must fail when signing secrets are missing.
 - Confirm `"Configured release signing keystore from GitHub Actions secrets."` in workflow logs (`gh run view <id> --log`) so Obtainium updates apply in place.

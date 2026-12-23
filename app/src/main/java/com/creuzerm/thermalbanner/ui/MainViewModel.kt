@@ -2305,6 +2305,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(history = updated) }
     }
 
+    /** Another app handed over a file the app must not open (see `IncomingUriPolicy`). */
+    fun reportRefusedIncomingUri(uri: Uri) {
+        appendLog("Refused shared file: only content:// links from other apps are opened (got ${uri.scheme ?: "no"} scheme).")
+        _uiState.update { state ->
+            if (state.printStatus.isPrinting) state
+            else state.copy(
+                printStatus = state.printStatus.copy(
+                    message = "That file could not be opened. Try sharing it from your Photos or Files app."
+                )
+            )
+        }
+    }
+
     fun dismissStatusMessage() {
         updatePrintStatus { if (it.isPrinting) it else it.copy(message = "Ready") }
     }
