@@ -85,7 +85,11 @@ class ThermalUsbTransport(private val context: Context) {
         } else {
             0
         }
-        val pi = PendingIntent.getBroadcast(context, deviceId, Intent(ACTION_USB_PERMISSION), flags)
+        // The system must add the grant extras, so the PendingIntent is mutable. Target our own
+        // package explicitly so no other app can receive it or fill it in (Android 14 also
+        // rejects mutable PendingIntents that wrap an implicit Intent).
+        val permissionIntent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
+        val pi = PendingIntent.getBroadcast(context, deviceId, permissionIntent, flags)
         manager.requestPermission(device, pi)
     }
 

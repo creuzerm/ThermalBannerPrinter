@@ -6,6 +6,9 @@
 - No `INTERNET` permission is declared in `AndroidManifest.xml`.
 - Zero analytics, telemetry, crash reporting SDKs, or external network requests exist in the app.
 - Print jobs, custom media presets, and Bluetooth/USB printer profiles are kept in app-private local storage.
+- Files handed over by other apps (Share, Open with, icon add-ons) are accepted only as `content://` links served by another app; `file://` links and links to this app's own providers are refused (`IncomingUriPolicy`).
+- Icon SVGs are size-, depth- and element-limited and parsed with DOCTYPE and external entities disabled before rendering (`SvgSanitizer`).
+- Release APKs are signed with one persistent key from repository secrets; a release without those secrets fails. Releases carry a SHA-256 file and a GitHub build-provenance attestation.
 
 ### Known Limitations
 

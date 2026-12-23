@@ -45,9 +45,30 @@ class ShareIntoAppTest {
 
     @Test
     fun sharedPicture_opensThePicturesTab() {
+        val shared = Uri.parse("content://com.example.gallery/images/42")
+        ActivityScenario.launch<MainActivity>(share("image/png").putExtra(Intent.EXTRA_STREAM, shared)).use {
+            assertTabOpen("Pictures")
+        }
+    }
+
+    @Test
+    fun sharedFileLink_isRefused_soOtherAppsCannotReachPrivateFiles() {
+        // A file:// link could point into this app's own private storage.
         val file = tempDir.newFile("shared.png").apply { writeBytes(ByteArray(8)) }
         ActivityScenario.launch<MainActivity>(share("image/png").putExtra(Intent.EXTRA_STREAM, Uri.fromFile(file))).use {
-            assertTabOpen("Pictures")
+            assertTabOpen("Banner")
+            compose.onNodeWithText("That file could not be opened", substring = true).assertExists()
+        }
+    }
+
+    @Test
+    fun openWithFileLink_isRefused() {
+        val file = tempDir.newFile("doc.pdf").apply { writeBytes(ByteArray(8)) }
+        val view = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.fromFile(file), "application/pdf")
+        ActivityScenario.launch<MainActivity>(view).use {
+            assertTabOpen("Banner")
         }
     }
 
