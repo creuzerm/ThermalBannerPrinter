@@ -36,6 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
@@ -47,7 +48,11 @@ class EasyModeUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @get:Rule
+    val tempDir = TemporaryFolder()
+
     private lateinit var vm: MainViewModel
+    private var btPermissionRequests = 0
 
     /** Wording nobody should meet without asking for Advanced Mode. */
     private val technical = Regex(
@@ -58,10 +63,11 @@ class EasyModeUiTest {
 
     @Before
     fun setUp() {
+        btPermissionRequests = 0
         vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>())
         compose.setContent {
             ThermalBannerApp(
-                viewModel = vm, onRequestBtPermissions = {}, onPickImage = {}, onPickPdf = {},
+                viewModel = vm, onRequestBtPermissions = { btPermissionRequests++ }, onPickImage = {}, onPickPdf = {},
                 onPickLocalIcon = {}, onPickPluginIcon = { _, _ -> }
             )
         }
@@ -91,7 +97,7 @@ class EasyModeUiTest {
 
     private fun loadPicture() {
         val bmp = Bitmap.createBitmap(200, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.LTGRAY) }
-        val file = File.createTempFile("kite", ".png")
+        val file = tempDir.newFile("kite.png")
         file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         compose.runOnIdle { vm.setMediaUri(Uri.fromFile(file), "image/png", "kite.png") }
         compose.waitUntil(15_000) {
@@ -230,6 +236,33 @@ class EasyModeUiTest {
         for (text in listOf("Dither Mode", "Transfer Block Mode", "Thermal Cooldown Pause", "Minimum Disconnect")) {
             compose.onAllNodesWithText(text, substring = true)[0].performScrollTo().assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun dismissedErrorBanner_reappearsWhenPrintFailsAgain() {
+        addPrinter()
+        openTab("Banner")
+        compose.onNodeWithText("Print banner", substring = true).performClick()
+        compose.onNodeWithText("The app needs your OK to use Bluetooth", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Hide this message").performClick()
+        compose.onAllNodesWithText("The app needs your OK to use Bluetooth", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Print banner", substring = true).performClick()
+        compose.onNodeWithText("The app needs your OK to use Bluetooth", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun picturesTab_hidesEmptyMoreOptionsOnSmallPrinterWithoutMedia() {
+        addPrinter()
+        openTab("Pictures")
+        compose.onNodeWithText("Stickers").performScrollTo().performClick()
+        compose.onAllNodesWithText("More options").assertCountEquals(0)
+    }
+
+    @Test
+    fun easyPrinterTab_lookForPrintersRequestsPermissionWhenMissing() {
+        openTab("Printer")
+        compose.onNodeWithText("Look for printers").performScrollTo().performClick()
+        assertEquals(1, btPermissionRequests)
     }
 
     @Test

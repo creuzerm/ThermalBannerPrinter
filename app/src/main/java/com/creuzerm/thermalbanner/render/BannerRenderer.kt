@@ -9,6 +9,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
@@ -1109,6 +1110,39 @@ class ImageBannerSource(
     }
 }
 
+internal fun buildPdfBannerLogicalMatrix(
+    cropLeftPx: Float,
+    cropTopPx: Float,
+    scaleX: Float,
+    scaleY: Float,
+    originX: Float,
+    originY: Float,
+    contentScale: Float,
+    drawYScaleFactor: Float,
+    scaleCenterX: Float,
+    scaleCenterY: Float
+): Matrix = Matrix().apply {
+    postTranslate(-cropLeftPx, -cropTopPx)
+    postScale(scaleX, scaleY)
+    postTranslate(originX, originY)
+    if (contentScale != 1f || drawYScaleFactor != 1f) {
+        postScale(contentScale, drawYScaleFactor, scaleCenterX, scaleCenterY)
+    }
+}
+
+internal fun clipPdfBannerRegion(
+    bounds: Rect,
+    logicalToDest: Matrix,
+    cropLeftPx: Float,
+    cropTopPx: Float,
+    cropWidthPx: Float,
+    cropHeightPx: Float
+): Rect? = clipToCrop(
+    bounds,
+    logicalToDest,
+    RectF(cropLeftPx, cropTopPx, cropLeftPx + cropWidthPx, cropTopPx + cropHeightPx)
+)
+
 /**
  * Streaming PDF renderer that prints multi-page PDFs across the continuous roll
  * or tiled edge-to-edge across [verticalTiles] poster strips (1..4), with optional cropping.
@@ -1264,25 +1298,39 @@ class PdfBannerSource(
                     val baseScaleY = layout.fullScaledHeightPx.toFloat() / layout.cropHeightPx
                     val pageOriginY = (layout.destTopY - startY - layout.srcCropTopPx).toFloat()
 
-                    val matrix = Matrix()
-                    if (layout.rotate90) {
-                        matrix.postRotate(90f)
-                        matrix.postTranslate(page.height.toFloat(), 0f)
-                    }
-                    matrix.postTranslate(-layout.cropLeftPx, -layout.cropTopPx)
-                    matrix.postScale(baseScaleX, baseScaleY)
-                    matrix.postTranslate(pageOriginX, pageOriginY)
-                    if (contentScale != 1f || drawYScaleFactor != 1f) {
-                        val cx = (virtualCrossWidth / 2f) - (activeTile * widthDots)
-                        val cy = (layout.destTopY - startY) + layout.destHeightPx / 2f
-                        matrix.postScale(contentScale, drawYScaleFactor, cx, cy)
+                    val logicalMatrix = buildPdfBannerLogicalMatrix(
+                        cropLeftPx = layout.cropLeftPx,
+                        cropTopPx = layout.cropTopPx,
+                        scaleX = baseScaleX,
+                        scaleY = baseScaleY,
+                        originX = pageOriginX,
+                        originY = pageOriginY,
+                        contentScale = contentScale,
+                        drawYScaleFactor = drawYScaleFactor,
+                        scaleCenterX = (virtualCrossWidth / 2f) - (activeTile * widthDots),
+                        scaleCenterY = (layout.destTopY - startY) + layout.destHeightPx / 2f
+                    )
+                    val renderMatrix = Matrix().apply {
+                        if (layout.rotate90) {
+                            postRotate(90f)
+                            postTranslate(page.height.toFloat(), 0f)
+                        }
+                        postConcat(logicalMatrix)
                     }
 
                     val clipTop = max(0, layout.destTopY - startY)
                     val clipBottom = min(bandHeight, pageEnd - startY)
                     if (clipBottom > clipTop) {
-                        val clip = Rect(0, clipTop, widthDots, clipBottom)
-                        page.render(bitmap, clip, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                        clipPdfBannerRegion(
+                            bounds = Rect(0, clipTop, widthDots, clipBottom),
+                            logicalToDest = logicalMatrix,
+                            cropLeftPx = layout.cropLeftPx,
+                            cropTopPx = layout.cropTopPx,
+                            cropWidthPx = layout.cropWidthPx,
+                            cropHeightPx = layout.cropHeightPx
+                        )?.let { clip ->
+                            page.render(bitmap, clip, renderMatrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                        }
                     }
                 }
             }
@@ -1320,30 +1368,45 @@ class PdfBannerSource(
                     val pScaleY = (layout.fullScaledHeightPx * actualScaleY) / layout.cropHeightPx
                     val originY = (layout.destTopY - layout.srcCropTopPx) * actualScaleY
 
-                    val matrix = Matrix()
-                    if (layout.rotate90) {
-                        matrix.postRotate(90f)
-                        matrix.postTranslate(page.height.toFloat(), 0f)
-                    }
-                    matrix.postTranslate(-layout.cropLeftPx, -layout.cropTopPx)
-                    matrix.postScale(pScaleX, pScaleY)
-                    matrix.postTranslate(0f, originY)
-                    if (contentScale != 1f || drawYScaleFactor != 1f) {
-                        val cx = previewW / 2f
-                        val cy = (layout.destTopY + layout.destHeightPx / 2f) * actualScaleY
-                        matrix.postScale(contentScale, drawYScaleFactor, cx, cy)
+                    val logicalMatrix = buildPdfBannerLogicalMatrix(
+                        cropLeftPx = layout.cropLeftPx,
+                        cropTopPx = layout.cropTopPx,
+                        scaleX = pScaleX,
+                        scaleY = pScaleY,
+                        originX = 0f,
+                        originY = originY,
+                        contentScale = contentScale,
+                        drawYScaleFactor = drawYScaleFactor,
+                        scaleCenterX = previewW / 2f,
+                        scaleCenterY = (layout.destTopY + layout.destHeightPx / 2f) * actualScaleY
+                    )
+                    val renderMatrix = Matrix().apply {
+                        if (layout.rotate90) {
+                            postRotate(90f)
+                            postTranslate(page.height.toFloat(), 0f)
+                        }
+                        postConcat(logicalMatrix)
                     }
 
                     val clipTop = (layout.destTopY * actualScaleY).roundToInt().coerceIn(0, previewH)
                     val clipBottom = ((layout.destTopY + layout.destHeightPx) * actualScaleY)
                         .roundToInt().coerceIn(0, previewH)
                     if (clipBottom > clipTop) {
-                        page.render(
-                            bmp,
-                            Rect(0, clipTop, previewW, clipBottom),
-                            matrix,
-                            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
-                        )
+                        clipPdfBannerRegion(
+                            bounds = Rect(0, clipTop, previewW, clipBottom),
+                            logicalToDest = logicalMatrix,
+                            cropLeftPx = layout.cropLeftPx,
+                            cropTopPx = layout.cropTopPx,
+                            cropWidthPx = layout.cropWidthPx,
+                            cropHeightPx = layout.cropHeightPx
+                        )?.let { clip ->
+                            page.render(
+                                bmp,
+                                clip,
+                                renderMatrix,
+                                PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                            )
+                        }
                     }
                 }
             }

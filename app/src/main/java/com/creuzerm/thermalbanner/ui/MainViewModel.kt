@@ -310,10 +310,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scanJob?.cancel()
         if (!transport.hasScanPermission() || !transport.hasConnectPermission()) {
             appendLog("Cannot scan: Bluetooth permissions missing.")
+            _uiState.update { state ->
+                if (state.printStatus.isPrinting) state
+                else state.copy(printStatus = PrintStatus(message = "Bluetooth permission needed"))
+            }
             return
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Cannot scan: Bluetooth is turned off.")
+            _uiState.update { state ->
+                if (state.printStatus.isPrinting) state
+                else state.copy(printStatus = PrintStatus(message = "Bluetooth is off"))
+            }
             return
         }
         _uiState.update { it.copy(isScanning = true) }
@@ -2333,6 +2341,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         val updated = historyStore.record(entry)
         _uiState.update { it.copy(history = updated) }
+    }
+
+    fun dismissStatusMessage() {
+        _uiState.update { state ->
+            if (state.printStatus.isPrinting) state
+            else state.copy(printStatus = state.printStatus.copy(message = "Ready"))
+        }
     }
 
     fun clearLogs() {

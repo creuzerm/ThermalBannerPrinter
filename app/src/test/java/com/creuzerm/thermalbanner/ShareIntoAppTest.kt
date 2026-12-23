@@ -13,9 +13,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.io.File
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 
 /** Starts the real MainActivity the way Android's Share sheet does. */
@@ -24,6 +24,9 @@ class ShareIntoAppTest {
 
     @get:Rule
     val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val tempDir = TemporaryFolder()
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -42,7 +45,7 @@ class ShareIntoAppTest {
 
     @Test
     fun sharedPicture_opensThePicturesTab() {
-        val file = File.createTempFile("shared", ".png").apply { writeBytes(ByteArray(8)) }
+        val file = tempDir.newFile("shared.png").apply { writeBytes(ByteArray(8)) }
         ActivityScenario.launch<MainActivity>(share("image/png").putExtra(Intent.EXTRA_STREAM, Uri.fromFile(file))).use {
             assertTabOpen("Pictures")
         }

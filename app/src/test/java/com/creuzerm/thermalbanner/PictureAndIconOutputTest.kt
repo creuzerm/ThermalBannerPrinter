@@ -2,6 +2,7 @@ package com.creuzerm.thermalbanner
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.creuzerm.thermalbanner.data.CropPreset
 import com.creuzerm.thermalbanner.icons.CachedIconRef
@@ -14,21 +15,27 @@ import com.creuzerm.thermalbanner.render.ImageBannerSource
 import com.creuzerm.thermalbanner.render.LabelCalibrationSource
 import com.creuzerm.thermalbanner.render.PageGeometry
 import com.creuzerm.thermalbanner.render.PagedImageSource
+import com.creuzerm.thermalbanner.render.buildPdfBannerLogicalMatrix
+import com.creuzerm.thermalbanner.render.clipPdfBannerRegion
 import com.creuzerm.thermalbanner.render.renderAdjustedTonePreviewBitmap
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
 import com.creuzerm.thermalbanner.render.streamToRaster
 import java.io.ByteArrayOutputStream
-import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 
 /** Checks real pixels for pictures, sheets, stickers, and icons. */
 @RunWith(AndroidJUnit4::class)
 class PictureAndIconOutputTest {
+
+    @get:Rule
+    val tempDir = TemporaryFolder()
 
     private val label = PageGeometry.fromProfile(M832Protocol.PaperProfile.LABEL_4X6)
 
@@ -141,11 +148,46 @@ class PictureAndIconOutputTest {
     }
 
     @Test
+    fun pdfBannerCropClip_excludesMarginsWhenZoomedOut() {
+        val logicalMatrix = buildPdfBannerLogicalMatrix(
+            cropLeftPx = 100f,
+            cropTopPx = 100f,
+            scaleX = 2f,
+            scaleY = 2f,
+            originX = 0f,
+            originY = 0f,
+            contentScale = 0.5f,
+            drawYScaleFactor = 0.5f,
+            scaleCenterX = 200f,
+            scaleCenterY = 300f
+        )
+        val clip = clipPdfBannerRegion(
+            bounds = Rect(0, 0, 400, 600),
+            logicalToDest = logicalMatrix,
+            cropLeftPx = 100f,
+            cropTopPx = 100f,
+            cropWidthPx = 200f,
+            cropHeightPx = 300f
+        )
+        assertEquals(Rect(100, 150, 300, 450), clip)
+        assertNull(
+            clipPdfBannerRegion(
+                bounds = Rect(0, 0, 90, 600),
+                logicalToDest = logicalMatrix,
+                cropLeftPx = 100f,
+                cropTopPx = 100f,
+                cropWidthPx = 200f,
+                cropHeightPx = 300f
+            )
+        )
+    }
+
+    @Test
     fun icons_drawInEveryStyleFromSvgAndPng() {
-        val svg = File.createTempFile("icon", ".svg").apply {
+        val svg = tempDir.newFile("icon.svg").apply {
             writeText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect x="2" y="2" width="6" height="6"/></svg>""")
         }
-        val png = File.createTempFile("icon", ".png")
+        val png = tempDir.newFile("icon.png")
         png.outputStream().use { halfBlack(40, 40).compress(Bitmap.CompressFormat.PNG, 100, it) }
         IconSpriteCache().use { cache ->
             for (ref in listOf(
@@ -156,7 +198,7 @@ class PictureAndIconOutputTest {
                 assertTrue("${ref.displayName} $ink", ink.getValue(IconThermalStyle.OUTLINE) < ink.getValue(IconThermalStyle.SOLID))
             }
             assertNull(cache.getOrRender(CachedIconRef("c", "/no/such.svg", "image/svg+xml", "Gone"), 100, IconThermalStyle.SOLID))
-            val broken = File.createTempFile("bad", ".svg").apply { writeText("not an svg") }
+            val broken = tempDir.newFile("bad.svg").apply { writeText("not an svg") }
             assertNull(cache.getOrRender(CachedIconRef("d", broken.path, "image/svg+xml", "Bad"), 100, IconThermalStyle.SOLID))
         }
     }

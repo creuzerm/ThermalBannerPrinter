@@ -87,8 +87,8 @@ See [PRD.md](PRD.md) for product requirements and what is shipped or planned, [T
 | `app/src/main/java/com/creuzerm/thermalbanner/printservice/` | `ThermalPrintService` (Android system `PrintService` publishing simultaneous printers and routing queued PDF jobs) |
 | `app/src/main/java/com/creuzerm/thermalbanner/service/` | `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
 | `app/src/main/java/com/creuzerm/thermalbanner/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`), `PrintHistoryStore`, and `PrintMediaCache` |
-| `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel`, `IconStudioUi.kt`, `FeatureHelpCatalog.kt`, `FeatureHelpUi.kt`, and Jetpack Compose UI (`ThermalBannerApp.kt`) |
-| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD unit tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`, `IconContextSeedingTddTest.kt`, `ImageToneAndContrastTddTest.kt`, `TextNoteModeTddTest.kt`, `FeatureHelpCatalogTddTest.kt`) |
+| `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel`, `EasyLabels.kt`, `EasyPrinterUi.kt`, `PlainLanguageHelp.kt`, `StudioTabLayout.kt`, `IconStudioUi.kt`, `FeatureHelpCatalog.kt`, `FeatureHelpUi.kt`, and Jetpack Compose UI (`ThermalBannerApp.kt`) |
+| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD & Robolectric/Compose tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`, `IconContextSeedingTddTest.kt`, `ImageToneAndContrastTddTest.kt`, `TextNoteModeTddTest.kt`, `FeatureHelpCatalogTddTest.kt`, `EasyModeAndPlainHelpTddTest.kt`, `EasyModeUiTest.kt`, `MainViewModelTest.kt`, `AppManifestContractTest.kt`, `PrinterPrefsPersistenceTest.kt`, `PictureAndIconOutputTest.kt`, `RenderedOutputTest.kt`, `ShareIntoAppTest.kt`) |
 
 ---
 

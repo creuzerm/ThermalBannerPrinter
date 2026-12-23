@@ -418,7 +418,7 @@ fun ThermalBannerApp(
                         onCancel = { viewModel.cancelPrint() }
                     )
                 } else {
-                    StatusMessageBar(state.printStatus.message)
+                    StatusMessageBar(state.printStatus.message, onDismiss = viewModel::dismissStatusMessage)
                 }
 
                 when (currentTab) {
@@ -512,6 +512,8 @@ fun ThermalBannerApp(
                             onQueryStatus = viewModel::queryPrinterStatus,
                             onTestPrint = viewModel::printCalibrationStrip,
                             onFeedPaper = { viewModel.feedPaper(6) },
+                            onDisconnectBt = viewModel::disconnectBluetoothPrinter,
+                            onRequestBtPermissions = onRequestBtPermissions,
                             onReprint = viewModel::reprintHistoryEntry,
                             onClearHistory = viewModel::clearHistory,
                             onSetAdvancedMode = viewModel::setAdvancedMode
@@ -565,14 +567,13 @@ private fun PermissionBanner(onRequest: () -> Unit) {
 }
 
 @Composable
-private fun StatusMessageBar(message: String) {
+private fun StatusMessageBar(message: String, onDismiss: () -> Unit) {
     val text = if (LocalEasyMode.current) EasyLabels.idleMessage(message) else message.takeIf { it != "Ready" }
-    var dismissed by remember(message) { mutableStateOf(false) }
-    if (text == null || dismissed) return
+    if (text == null) return
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
-            IconButton(onClick = { dismissed = true }) {
+            IconButton(onClick = onDismiss) {
                 Icon(Icons.Rounded.Close, contentDescription = "Hide this message")
             }
         }
@@ -1856,42 +1857,49 @@ private fun MediaBannerTab(
                     }
                 }
             } else if (media.printMode != M832Protocol.MediaCategory.BANNER) {
-                MoreOptions {
-                    if (media.printMode == M832Protocol.MediaCategory.FANFOLD) {
-                        if (caps.supportsBlackMark) {
-                            HelpOptionLabel(
-                                title = "Fan-Fold Sensor Mode",
-                                topicId = HelpTopicId.MEDIA_FANFOLD_SENSOR,
-                                showHelpHints = showHelpHints
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(M832Protocol.MediaType.BLACK_MARK, M832Protocol.MediaType.CUT_SHEET).forEach { mt ->
-                                    FilterChip(
-                                        selected = settings.effectiveFanFoldMediaType == mt,
-                                        onClick = { onUpdateActivePrinter { it.copy(fanFoldMediaType = mt) } },
-                                        label = { Text(if (easy) EasyLabels.of(mt) else mt.displayName) }
-                                    )
+                val hasSensorOption = when (media.printMode) {
+                    M832Protocol.MediaCategory.FANFOLD -> caps.supportsBlackMark
+                    M832Protocol.MediaCategory.LABEL -> caps.supportsGapSensor || caps.supportsBlackMark
+                    M832Protocol.MediaCategory.BANNER -> false
+                }
+                if (hasSensorOption) {
+                    MoreOptions {
+                        if (media.printMode == M832Protocol.MediaCategory.FANFOLD) {
+                            if (caps.supportsBlackMark) {
+                                HelpOptionLabel(
+                                    title = "Fan-Fold Sensor Mode",
+                                    topicId = HelpTopicId.MEDIA_FANFOLD_SENSOR,
+                                    showHelpHints = showHelpHints
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(M832Protocol.MediaType.BLACK_MARK, M832Protocol.MediaType.CUT_SHEET).forEach { mt ->
+                                        FilterChip(
+                                            selected = settings.effectiveFanFoldMediaType == mt,
+                                            onClick = { onUpdateActivePrinter { it.copy(fanFoldMediaType = mt) } },
+                                            label = { Text(if (easy) EasyLabels.of(mt) else mt.displayName) }
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    } else if (media.printMode == M832Protocol.MediaCategory.LABEL) {
-                        if (caps.supportsGapSensor || caps.supportsBlackMark) {
-                            HelpOptionLabel(
-                                title = "Label Sensor Mode",
-                                topicId = HelpTopicId.MEDIA_LABEL_SENSOR,
-                                showHelpHints = showHelpHints
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(
-                                    M832Protocol.MediaType.GAP_LABEL,
-                                    M832Protocol.MediaType.BLACK_MARK,
-                                    M832Protocol.MediaType.CONTINUOUS
-                                ).forEach { mt ->
-                                    FilterChip(
-                                        selected = settings.effectiveLabelMediaType == mt,
-                                        onClick = { onUpdateActivePrinter { it.copy(labelMediaType = mt) } },
-                                        label = { Text(if (easy) EasyLabels.of(mt) else mt.displayName) }
-                                    )
+                        } else if (media.printMode == M832Protocol.MediaCategory.LABEL) {
+                            if (caps.supportsGapSensor || caps.supportsBlackMark) {
+                                HelpOptionLabel(
+                                    title = "Label Sensor Mode",
+                                    topicId = HelpTopicId.MEDIA_LABEL_SENSOR,
+                                    showHelpHints = showHelpHints
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(
+                                        M832Protocol.MediaType.GAP_LABEL,
+                                        M832Protocol.MediaType.BLACK_MARK,
+                                        M832Protocol.MediaType.CONTINUOUS
+                                    ).forEach { mt ->
+                                        FilterChip(
+                                            selected = settings.effectiveLabelMediaType == mt,
+                                            onClick = { onUpdateActivePrinter { it.copy(labelMediaType = mt) } },
+                                            label = { Text(if (easy) EasyLabels.of(mt) else mt.displayName) }
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -175,6 +175,27 @@ class MainViewModelTest {
     }
 
     @Test
+    fun dismissStatusMessage_resetsIdleMessageToReady() {
+        vm.addOrSelectBluetoothDevice(device)
+        vm.printTextBanner()
+        assertEquals("Bluetooth permission needed", vm.uiState.value.printStatus.message)
+        vm.dismissStatusMessage()
+        assertEquals("Ready", vm.uiState.value.printStatus.message)
+        vm.printTextBanner()
+        assertEquals("Bluetooth permission needed", vm.uiState.value.printStatus.message)
+    }
+
+    @Test
+    fun startScan_withoutPermissionOrBluetoothOff_setsVisibleStatusMessage() {
+        vm.startScan()
+        assertEquals("Bluetooth permission needed", vm.uiState.value.printStatus.message)
+        grantBluetooth()
+        setBluetoothOn(false)
+        vm.startScan()
+        assertEquals("Bluetooth is off", vm.uiState.value.printStatus.message)
+    }
+
+    @Test
     fun askingForTheSameTabTwice_isStillANewRequest() {
         vm.requestTab(1)
         val first = vm.uiState.value.tabRedirectNonce

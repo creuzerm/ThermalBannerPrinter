@@ -70,6 +70,8 @@ fun EasyPrinterTab(
     onQueryStatus: () -> Unit,
     onTestPrint: () -> Unit,
     onFeedPaper: () -> Unit,
+    onDisconnectBt: (String) -> Unit,
+    onRequestBtPermissions: () -> Unit,
     onReprint: (PrintHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
     onSetAdvancedMode: (Boolean) -> Unit
@@ -95,6 +97,29 @@ fun EasyPrinterTab(
     StudioTabLayout(
         main = {
             TabHelpBanner(HelpTopicId.TAB_PRINTER, showHelpHints, onOpenAppGuide)
+
+            if (state.activeBtSessions.isNotEmpty()) {
+                state.activeBtSessions.values.forEach { session ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Connected to ${session.deviceName}", fontWeight = FontWeight.SemiBold)
+                                Text("Staying connected between prints.", style = MaterialTheme.typography.bodySmall)
+                            }
+                            OutlinedButton(onClick = { onDisconnectBt(session.macAddress) }) {
+                                Text("Disconnect")
+                            }
+                        }
+                    }
+                }
+            }
 
             HelpOptionLabel("Saved Printers", HelpTopicId.PRINTER_SAVED_FLEET, showHelpHints)
             if (settings.savedPrinters.isEmpty()) {
@@ -149,8 +174,12 @@ fun EasyPrinterTab(
             }
             Button(
                 onClick = {
-                    onRefresh()
-                    onScan()
+                    if (!state.hasBtPermissions) {
+                        onRequestBtPermissions()
+                    } else {
+                        onRefresh()
+                        onScan()
+                    }
                 },
                 enabled = !state.isScanning,
                 modifier = Modifier.fillMaxWidth()

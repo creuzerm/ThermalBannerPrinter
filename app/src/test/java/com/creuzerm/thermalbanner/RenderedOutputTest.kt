@@ -32,12 +32,17 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 
 /** Checks real pixels: what is drawn, not just the maths behind it. */
 @RunWith(AndroidJUnit4::class)
 class RenderedOutputTest {
+
+    @get:Rule
+    val tempDir = TemporaryFolder()
 
     private val pocketWidth = 384
 
@@ -147,7 +152,7 @@ class RenderedOutputTest {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bmp.eraseColor(Color.WHITE)
         for (x in 0 until width / 2) for (y in 0 until height) bmp.setPixel(x, y, Color.BLACK)
-        val file = File.createTempFile("img", ".png")
+        val file = tempDir.newFile("img_${width}x${height}_${System.nanoTime()}.png")
         file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return Uri.fromFile(file)
     }
@@ -166,7 +171,7 @@ class RenderedOutputTest {
 
     @Test
     fun aFileThatIsNotAPicture_failsCleanly() {
-        val file = File.createTempFile("bad", ".png").apply { writeText("not a picture") }
+        val file = tempDir.newFile("bad.png").apply { writeText("not a picture") }
         assertThrows(IllegalArgumentException::class.java) { ImageUriDecoder.decodeOriented(resolver, Uri.fromFile(file)) }
         assertThrows(IllegalArgumentException::class.java) {
             ImageUriDecoder.decodeOriented(resolver, Uri.fromFile(File("/no/such/file.png")))
