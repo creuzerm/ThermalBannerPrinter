@@ -1900,7 +1900,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!ensureTransportReady(profile)) return
         if (printHost.isPrinting) return
 
-        printHost.launchPrint { run ->
+        printHost.launchPrint("Feeding paper (${profile.name})") { run ->
             val payload = profile.driver.buildFeedOnly(lines)
             run.updateStatus { PrintStatus(isPrinting = true, totalBytes = payload.size.toLong(), message = "Feeding paper...") }
             try {
@@ -1957,8 +1957,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (printHost.isPrinting) return
 
         val driver = profile.driver
-        printHost.launchPrint { run ->
-            run.notifyProgress("Printing $jobLabel (${profile.name})", 0f)
+        printHost.launchPrint("Printing $jobLabel (${profile.name})") { run ->
             run.updateStatus { PrintStatus(isPrinting = true, message = "Preparing $jobLabel...") }
             try {
                 val units = buildBannerPrintUnits(tileIndices, copies)
@@ -2078,9 +2077,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val driver = profile.driver
         val darkness = darknessOverride ?: profile.darkness
-        printHost.launchPrint { run ->
+        printHost.launchPrint("Printing $jobLabel (${profile.name})") { run ->
             var source: PagedSource? = null
-            run.notifyProgress("Printing $jobLabel (${profile.name})", 0f)
             run.updateStatus { PrintStatus(isPrinting = true, message = "Preparing $jobLabel...") }
             try {
                 source = withContext(Dispatchers.IO) { createSource() }

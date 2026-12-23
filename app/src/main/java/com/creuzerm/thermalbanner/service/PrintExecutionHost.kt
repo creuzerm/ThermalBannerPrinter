@@ -95,22 +95,28 @@ class PrintExecutionHost private constructor(private val app: Application) {
             transport.disconnectAll()
             return
         }
-        launchPrint { run ->
+        launchPrint(FINISHING_TITLE) { run ->
             finishing.set(run)
             while (true) {
                 val remainingMs = transport.heldDrainRemainingMs()
                 if (remainingMs <= 0L) break // the end of this run then disconnects
-                run.notifyProgress("Finishing print", 0f, "Waiting for the printer to finish")
+                run.notifyProgress(FINISHING_TITLE, 0f, "Waiting for the printer to finish")
                 withContext(Dispatchers.Default) { delay(remainingMs.coerceAtMost(KEEP_AWAKE_EVERY_MS)) }
             }
         }
     }
 
-    /** Starts [block] unless a print is already running. */
-    fun launchPrint(block: suspend (PrintRun) -> Unit) {
+    /**
+     * Starts [block] unless a print is already running. The notification with [title] comes up first,
+     * so the job is protected while it still connects.
+     */
+    fun launchPrint(title: String, block: suspend (PrintRun) -> Unit) {
         val run = PrintRun()
         if (!current.compareAndSet(null, run)) return
-        run.job = scope.launch(start = CoroutineStart.LAZY) { block(run) }
+        run.job = scope.launch(start = CoroutineStart.LAZY) {
+            run.notifyProgress(title, 0f)
+            block(run)
+        }
         run.job.invokeOnCompletion {
             if (current.compareAndSet(run, null)) {
                 if (!hasOpenScreen) releasePrinters()
@@ -147,6 +153,7 @@ class PrintExecutionHost private constructor(private val app: Application) {
     }
 
     companion object {
+        private const val FINISHING_TITLE = "Finishing print"
         private const val KEEP_AWAKE_EVERY_MS = 60_000L
         private var instance: PrintExecutionHost? = null
 

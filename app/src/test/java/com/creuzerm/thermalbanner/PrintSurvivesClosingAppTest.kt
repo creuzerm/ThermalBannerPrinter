@@ -5,6 +5,7 @@ import android.app.Application
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
+import android.content.Intent
 import android.os.Looper
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -16,14 +17,17 @@ import com.creuzerm.thermalbanner.data.DriverSettings
 import com.creuzerm.thermalbanner.data.PrinterPrefs
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.service.PrintForegroundService
 import com.creuzerm.thermalbanner.ui.MainViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
@@ -262,5 +266,16 @@ class PrintSurvivesClosingAppTest {
         waitFor("the printer to be let go") { FakePrinterSocket.openLinks == 0 }
         val waitedMs = (System.nanoTime() - sentAt) / 1_000_000
         assertTrue("let go after only $waitedMs ms", waitedMs >= 4_500)
+    }
+
+    @Test
+    fun feedingPaper_isProtectedFromTheStart_notOnlyOnceDataFlows() {
+        // Whatever an earlier test left half started.
+        PrintForegroundService.stop(app)
+        Robolectric.buildService(PrintForegroundService::class.java, Intent()).create().startCommand(0, 1).destroy()
+        val screen = Screen()
+        while (shadowOf(app).nextStartedService != null) Unit
+        screen.vm.feedPaper()
+        assertNotNull("the service is up while still connecting", shadowOf(app).nextStartedService)
     }
 }
