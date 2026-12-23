@@ -364,7 +364,7 @@ object PlainLanguageHelp {
         ),
         HelpTopicId.PRINTER_HISTORY to plain(
             "Print again",
-            "Your last prints. Tapping one starts printing it straight away.",
+            "Your last prints. Tapping one starts printing it straight away. For a Wi-Fi label, you type the password again, because the app never saves it.",
         ),
         HelpTopicId.PRINTER_LOGS to plain(
             "What happened",

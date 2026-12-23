@@ -9,10 +9,9 @@
 
 ### Known Limitations
 
-- Android's own backup is currently enabled for the app, so saved settings and print history may be included in your device's cloud backup or device-to-device transfer.
-- Print history keeps the content of the last 10 jobs, including Wi-Fi passwords and addresses typed into the label maker, without extra encryption. Use **Clear** on the recent jobs list to remove them.
-
-Both are tracked as T-5 in [TODO.md](TODO.md).
+- Android's own backup includes saved printers and settings, but not print history.
+- Print history keeps the text of the last 10 jobs, including addresses typed into the label maker, in app-private storage without extra encryption. Wi-Fi passwords typed into a Wi-Fi label are never stored. Use **Clear** on the recent jobs list to remove history.
+- **v2.6.0 and earlier** did store those Wi-Fi passwords and allowed history into backups. Newer versions erase stored passwords the first time the app opens. A backup made earlier may still hold them until your device replaces it.
 
 ## Reporting a Vulnerability
 

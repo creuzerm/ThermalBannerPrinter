@@ -226,7 +226,7 @@ The owner also reports that Android integration works well on their Android tabl
 | :--- | :--- | :--- |
 | **NFR-1** | **Memory:** stream output in `256`-row bands, with peak band bitmaps under `4 MB` for a 32 ft wide banner. | **Shipped**; no automated memory test (T-22) |
 | **NFR-2** | **Offline:** no `INTERNET` permission. CI fails if it appears. | **Shipped** |
-| **NFR-3** | **Sensitive data:** Wi-Fi passwords are not written to history, and history is excluded from Android backup and device transfer. | **Planned** (T-5). Today label history stores Wi-Fi passwords and addresses unencrypted in app-private storage, and backup is enabled. |
+| **NFR-3** | **Sensitive data:** Wi-Fi passwords are not written to history, and history is excluded from Android backup and device transfer. | **Shipped**. Passwords stored by v2.6.0 and earlier are erased when the app opens. Other history text, including addresses, stays unencrypted in app-private storage. |
 | **NFR-4** | **Android support:** `minSdk 26`, `targetSdk 34`, with Android 12+ Bluetooth and Android 13+ notification permissions. | **Shipped**; toolchain refresh planned (T-20) |
 | **NFR-5** | **Accessibility:** every control has a TalkBack label, targets are at least 48 dp, and the UI works at 200% font size. | **Planned** (T-21); not audited |
 | **NFR-6** | **Language:** English only for now. UI strings are in code, not string resources. | **Shipped** |
@@ -267,4 +267,5 @@ A requirement becomes **Shipped** only when its acceptance criteria are met, tes
 | **D-4** | Mega-Banner limit is `4×` everywhere, with a cut-mark toggle. | Proposed |
 | **D-5** | One job at a time with a visible queue, rather than printing to several printers at once. | Proposed |
 | **D-6** | Distribute through GitHub Releases and Obtainium only. | Proposed |
-| **D-7** | Do not store Wi-Fi passwords in history; ask again on reprint. | Proposed |
+| **D-7** | Do not store Wi-Fi passwords in history; ask again on reprint. | Confirmed 2026-12-23 |
+| **D-8** | Version numbers follow the release rules in `AGENTS.md`: group changes, fixes raise the last number, and only the owner starts a release. | Proposed |

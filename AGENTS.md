@@ -50,6 +50,12 @@
 ## Verification & Obtainium Release Pipeline
 - For a bug, first write a test that fails because of it. For screen changes, also look at the pictures in `app/build/ui-screenshots/`.
 - Verify changes with `clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped), using `.\gradlew.bat` on Windows or `./gradlew` on Linux/macOS. If the Android SDK is unavailable, say so and rely on CI rather than claiming a local pass.
-- **When to Cut a Release (`v*` Tag):** Any commit since the latest `v*` tag that modifies shipped APK behavior (`app/src/main/`, `AndroidManifest.xml`, `build.gradle.kts`, or signing config) warrants a new annotated `v*` SemVer tag (`vX.Y.Z+1` patch for fixes/refactors, `vX.Y+1.0` minor for features) so Obtainium delivers the update. Docs, PRD, tests, and CI-only commits (`docs/`, `PRD.md`, `TODO.md`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `app/src/test/`, `.github/workflows/`) do not require a release on their own.
+- **Releases are grouped, and the owner starts them.** Merging to `main` does not call for a tag. Let changes collect, and tag only when the owner says so. Suggest a release right away only for a crash, printing that is broken, lost data, or a privacy or security problem.
+- **Choosing the number:** one number per release, set by its biggest change since the last tag. When unsure, use the smaller step.
+  - **Patch (`2.6.0` → `2.6.1`), the usual case:** fixes, wording, layout, speed, privacy, library updates, and small improvements to something that already exists.
+  - **Minor (`2.6.1` → `2.7.0`):** people can do something they could not do before, such as a new kind of label, printer family, or connection.
+  - **Major (`2.x` → `3.0.0`):** updating costs the user something: saved printers or settings lost, a reinstall, or dropped Android support.
+  - Changes only to docs, tests, or CI are never released on their own.
+- Never reuse or lower a version: Android refuses the update. Keep minor and patch at 99 or below, because `versionCode` is `major * 10000 + minor * 100 + patch`.
 - Annotated `v*` tags trigger `.github/workflows/release.yml`, signing the release APK with repository `ANDROID_KEYSTORE_*` secrets backed by a persistent PKCS12 keystore stored **outside** the repository (never commit keystores or credential files).
 - Confirm `"Configured release signing keystore from GitHub Actions secrets."` in workflow logs (`gh run view <id> --log`) so Obtainium updates apply in place.

@@ -1627,9 +1627,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun needsWifiPassword(cfg: LabelMakerConfig): Boolean =
+        cfg.template == LabelTemplate.WIFI_QR && !cfg.wifiSecurity.equals("NONE", ignoreCase = true) &&
+            cfg.wifiPassword.isBlank()
+
     fun printLabelMaker() {
         val state = _uiState.value
         val lm = state.labelMakerState
+        if (needsWifiPassword(lm.config)) {
+            // Without it the code would print but not connect anyone.
+            appendLog("Wi-Fi label not printed: no password entered.")
+            if (!state.printStatus.isPrinting) {
+                _uiState.update {
+                    it.copy(printStatus = PrintStatus(message = "Type the Wi-Fi password, then tap Print. The app never saves passwords."))
+                }
+            }
+            return
+        }
         val settings = state.settings
         val geom = resolveLabelMakerGeometry(lm, settings)
         val cfg = lm.config
@@ -1643,7 +1657,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 put("subtitle", cfg.subtitle)
                 put("payload", cfg.payload)
                 put("wifiSsid", cfg.wifiSsid)
-                put("wifiPass", cfg.wifiPassword)
                 put("wifiSec", cfg.wifiSecurity)
                 put("addrFrom", cfg.addressFrom)
                 put("addrTo", cfg.addressTo)
@@ -1796,7 +1809,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             subtitle = obj.optString("subtitle", ""),
                             payload = obj.optString("payload", ""),
                             wifiSsid = obj.optString("wifiSsid", ""),
-                            wifiPassword = obj.optString("wifiPass", ""),
+                            wifiPassword = "", // never stored; printLabelMaker asks for it
                             wifiSecurity = obj.optString("wifiSec", "WPA"),
                             addressFrom = obj.optString("addrFrom", ""),
                             addressTo = obj.optString("addrTo", ""),
@@ -1804,6 +1817,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                 }
+                if (needsWifiPassword(_uiState.value.labelMakerState.config)) requestTab(LABELS_TAB_INDEX)
                 printLabelMaker()
             }
             PrintJobKind.MEDIA_JOB -> {

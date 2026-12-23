@@ -13,13 +13,12 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | ID | Item |
 | :--- | :--- |
 | **T-1** | Record the exact Phomemo and Core Innovations models tested, whether each used Classic Bluetooth or BLE, and whether USB has been tried (PRD section 7). |
-| **T-9** | Confirm or change the **Proposed** decisions D-2 and D-4 to D-7 (PRD section 10). |
+| **T-9** | Confirm or change the **Proposed** decisions D-2, D-4 to D-6, and D-8 (PRD section 10). |
 
 ## Now: reliability & privacy
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
-| **T-5** | Stop saving Wi-Fi passwords in history, scrub existing entries on upgrade, and exclude history from Android backup and device transfer. Start: `MainViewModel.printLabelMaker`, `PrintHistoryStore`, manifest `allowBackup`. | NFR-3 | `claude` / `claude/serene-goodall-us4oy0` |
 | **T-2** | Move print execution out of `viewModelScope` so closing the app's screen does not cancel a print; make the wake lock last the whole job (now 25 min). Start: `MainViewModel.launch*PrintJob`, `PrintForegroundService`. | ENG-4 | — |
 | **T-3** | Key `ThermalPrintJobBridge` by job ID so a second job cannot cancel or receive progress from the first; make cancelling from Android stop the active print; add a visible queue. | PRINT-5, ENG-6 | — |
 | **T-6** | Make `release.yml` fail when signing secrets are missing instead of publishing a debug-signed APK; also run lint there. Update the README signing note. | NFR-8 | — |
@@ -59,3 +58,4 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 - 2026-12-23 (`claude`): Reviewed the PRD against v2.5.0, added statuses and acceptance criteria, created this list, and set up shared agent instructions.
 - 2026-12-23 (`claude`): Easy / Advanced Mode, plain-language help with a word list, and decluttered tabs (was T-10, T-12, T-24, T-25). Added Robolectric and Compose screen tests, a coverage report, and screen pictures in CI. Bugs found and fixed: Print did nothing visible when Bluetooth was off or not allowed; cropped pictures and PDFs could print the cropped-away part in the margins; no label size was highlighted on small printers. Verified on a real foldable Android device and thermal printer. Follow-up review fixes: repeatable status banner dismissal, hiding empty `More options` on small printers without media, Bluetooth permission/off feedback plus active-session disconnect in Easy Mode, zoomed-out PDF banner crop clipping, and `TemporaryFolder` cleanup in tests.
+- 2026-12-23 (`claude`): Wi-Fi passwords are no longer stored in print history, ones already stored are erased, and history stays out of backups (was T-5). Reprinting a Wi-Fi label asks for the password. Not yet tried on a real device.
