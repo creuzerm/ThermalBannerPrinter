@@ -5,7 +5,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 **Using this file**
 - To claim an item, set **Owner** to `claude`, `antigravity`, or a person, add the branch, and push that change before starting.
 - When done, delete the row, add a line under **Done**, and update the matching PRD status in the same change.
-- New items take the next unused number. Never reuse one. **Next ID: T-24**
+- New items take the next unused number. Never reuse one. **Next ID: T-26**
 - This repository is public: no passwords, MAC addresses, or personal details here.
 
 ## Needs the owner
@@ -29,14 +29,16 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
-| **T-12** | Confirm before removing a saved printer. | UX-5 | — |
-| **T-10** | Easy / Advanced Mode toggle, defaulting to Easy. | UX-1 | — |
+| **T-12** | Confirm before removing a saved printer. | UX-5 | `claude` / `claude/serene-goodall-us4oy0` |
+| **T-10** | Easy / Advanced Mode toggle, defaulting to Easy. | UX-1 | `claude` / `claude/serene-goodall-us4oy0` |
 | **T-11** | Guided setup checklist with live driver status and a test print. | UX-2, UX-6 | — |
 | **T-13** | Focused preview sheet for jobs arriving from Android Print. | PRINT-4 | — |
 | **T-14** | Raise text Mega-Banners from `3×` to `4×`. | BAN-4 | — |
 | **T-15** | Cut-mark toggle for text, image, and PDF Mega-Banners. | BAN-5 | — |
 | **T-16** | Check printer status before printing and report mid-job faults. | ENG-8 | — |
 | **T-18** | Offer a direct fix when Bluetooth is off, permission is denied, or no printer is linked. | 6.1 | — |
+| **T-24** | Plain-language contextual help aimed at early teens, alongside the proper terms, plus a word list. | HELP-1, HELP-4 | `claude` / `claude/serene-goodall-us4oy0` |
+| **T-25** | Declutter the tabs: keep **Print** always visible, fold away less-used options, remove duplicated controls, use tablet width. | UX-7 | `claude` / `claude/serene-goodall-us4oy0` |
 
 ## Check & fix
 
