@@ -28,6 +28,8 @@ Each tagged release (`vX.Y.Z`) automatically builds and attaches:
 - `ThermalBannerPrinter-vX.Y.Z.apk` (ready to install on Android 8.0+)
 - `ThermalBannerPrinter-vX.Y.Z.apk.sha256` (SHA-256 verification checksum)
 
+Releases made after December 23, 2026 also carry a GitHub build-provenance attestation, so you can confirm an APK was built by this repository's release workflow: `gh attestation verify ThermalBannerPrinter-vX.Y.Z.apk --repo creuzerm/ThermalBannerPrinter`.
+
 ### Option 2: Auto-Update with Obtainium
 You can track and auto-update this app directly from GitHub Releases using **[Obtainium](https://github.com/ImranR98/Obtainium)**:
 
@@ -40,7 +42,9 @@ You can track and auto-update this app directly from GitHub Releases using **[Ob
 4. Tap **Add**, then **Install**. Obtainium will notify you and handle in-place updates whenever a new version tag is published.
 
 > **Maintainer Signing Note (For Seamless Obtainium Upgrades):**
-> Android requires APK updates to share the same signing certificate. If `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are configured in GitHub Repository Secrets, [release.yml](.github/workflows/release.yml) signs releases with your permanent release keystore; otherwise it falls back to debug-key signing. A debug-signed release can be installed fresh but **cannot update an existing install**, so always configure the secrets before tagging.
+> Android requires APK updates to share the same signing certificate. If `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are configured in GitHub Repository Secrets, [release.yml](.github/workflows/release.yml) signs releases with your permanent release keystore. If any of them is missing, the release workflow **fails** rather than publishing a debug-signed APK, because an APK signed with another key cannot update an existing install.
+
+> **Sideloading and Android developer verification:** Google has announced that certified Android devices will require sideloaded apps to come from verified developers, rolling out from 2026. This app is distributed outside Google Play, so check Google's current guidance on installing apps from unverified developers if a future Android update blocks installing or updating it.
 
 ---
 
@@ -130,7 +134,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 ### 3. CI/CD Workflows
 - **[CI (TDD & Debug APK)](.github/workflows/ci.yml):** Runs on every push/PR to `main`, runs unit tests, Android Lint, debug and release builds, and an offline-permission/manifest check, uploads JUnit XML reports, and publishes a downloadable debug APK workflow artifact.
-- **[Release APK (Obtainium)](.github/workflows/release.yml):** Runs on `v*` tags (or manual dispatch), enforces the `./gradlew testDebugUnitTest` TDD gate, stamps `versionName` / monotonic `versionCode` from the tag, builds `assembleRelease`, and creates a GitHub Release with `ThermalBannerPrinter-vX.Y.Z.apk` and its `.sha256` checksum.
+- **[Release APK (Obtainium)](.github/workflows/release.yml):** Runs on `v*` tags (or manual dispatch), checks the tag looks like `vX.Y.Z` with minor and patch at 99 or below, fails if the signing secrets are missing, runs unit tests and Android Lint, stamps `versionName` / monotonic `versionCode` from the tag, builds `assembleRelease`, attests build provenance, and creates a GitHub Release with `ThermalBannerPrinter-vX.Y.Z.apk` and its `.sha256` checksum.
+- **Workflow security:** both workflows run with a read-only token by default (the release job alone may write releases and attestations), do not keep checkout credentials, and pass tag names and secrets through environment variables rather than pasting them into scripts. Signing passwords reach only the build step.
 
 ### 4. Enable the System Print Service (Optional)
 1. Open **Android Settings → Connected devices → Connection preferences → Printing** (or tap **Open Android Print Settings** in the app's **Printer** tab).
@@ -157,6 +162,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full TDD guide. In brief:
   - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `WAKE_LOCK`: Keep long banner print jobs running if the screen turns off.
   - `POST_NOTIFICATIONS`: Show live print progress and the **Cancel** action.
   - `android.hardware.usb.host` (`required="false"`): Optional USB-C OTG printing.
+- **Files from other apps:** pictures, PDFs and icons handed over by Share, Open with, or an icon add-on are opened only as `content://` links served by another app. `file://` links and links to this app's own storage are refused, so another app cannot use this one to read its private files.
 
 ---
 

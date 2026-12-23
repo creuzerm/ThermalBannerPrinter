@@ -122,7 +122,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **PRINT-3** | Stage the PDF safely, then open the app, with a tap-to-open notification when Android blocks the launch. | **Shipped** |
 | **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the Pictures tab with the job loaded. |
 | **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3). See 6.2. |
-| **PRINT-6** | Accept `image/*`, `application/pdf`, and `text/plain` from the Share sheet uncropped, plus PDFs via **Open with**. Shared text opens in the remembered Banner or Note / Scroll mode. | **Shipped** |
+| **PRINT-6** | Accept `image/*`, `application/pdf`, and `text/plain` from the Share sheet uncropped, plus PDFs via **Open with**. Only `content://` links served by other apps are opened. Shared text opens in the remembered Banner or Note / Scroll mode. | **Shipped** |
 | **PRINT-7** | Keep staged and shared files in the bounded `PrintMediaCache` (12 files / 64 MB) for repeat prints and tweaks. | **Shipped** |
 
 **Acceptance: PRINT-1–3.** From Chrome, Gmail, and Google Photos: the saved printer is listed, the image or page arrives whole, and the job is reachable by notification if the app does not open itself.
@@ -231,7 +231,7 @@ The owner also reports that Android integration works well on their Android tabl
 | **NFR-5** | **Accessibility:** every control has a TalkBack label, targets are at least 48 dp, and the UI works at 200% font size. | **Planned** (T-21); not audited |
 | **NFR-6** | **Language:** English only for now. UI strings are in code, not string resources. | **Shipped** |
 | **NFR-7** | **Neutral branding:** no vendor names in templates, protocol labels, or help. | **Shipped**; enforced by tests |
-| **NFR-8** | **Updates:** releases share one signing key and upgrade in place, keeping saved printers. A release without signing secrets must fail. | **Partial** (T-6). It currently falls back to a debug key, which would break updates. |
+| **NFR-8** | **Updates:** releases share one signing key and upgrade in place, keeping saved printers. A release without signing secrets must fail. | **Shipped**. The release workflow fails if the signing secrets are missing. |
 
 ### Data Retention
 

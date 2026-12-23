@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.creuzerm.thermalbanner.bluetooth.ThermalBluetoothTransport
+import com.creuzerm.thermalbanner.data.IncomingUriPolicy
 import com.creuzerm.thermalbanner.icons.IconPickerTarget
 import com.creuzerm.thermalbanner.icons.IconPluginContract
 import com.creuzerm.thermalbanner.icons.IconPluginInfo
@@ -72,7 +73,11 @@ class MainActivity : ComponentActivity() {
         if (result.resultCode == RESULT_OK) {
             val parsed = IconPluginRepository.parsePickerResult(result.data)
             if (parsed != null) {
-                viewModel.importIconForTarget(parsed.first, pendingIconTarget, parsed.second)
+                if (IncomingUriPolicy.isAllowedExternalUri(this, parsed.first)) {
+                    viewModel.importIconForTarget(parsed.first, pendingIconTarget, parsed.second)
+                } else {
+                    viewModel.reportRefusedIncomingUri(parsed.first)
+                }
             }
         }
     }
@@ -184,6 +189,10 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (uri != null) {
+            if (!IncomingUriPolicy.isAllowedExternalUri(this, uri)) {
+                viewModel.reportRefusedIncomingUri(uri)
+                return null
+            }
             val mime = intent.type ?: contentResolver.getType(uri)
             handleIncomingUri(uri, mime, cacheLocally = true)
             return 1

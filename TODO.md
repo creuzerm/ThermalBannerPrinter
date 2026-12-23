@@ -5,7 +5,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 **Using this file**
 - To claim an item, set **Owner** to `claude`, `antigravity`, or a person, add the branch, and push that change before starting.
 - When done, delete the row, add a line under **Done**, and update the matching PRD status in the same change.
-- New items take the next unused number. Never reuse one. **Next ID: T-27**
+- New items take the next unused number. Never reuse one. **Next ID: T-31**
 - This repository is public: no passwords, MAC addresses, or personal details here.
 
 ## Needs the owner
@@ -14,6 +14,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | :--- | :--- |
 | **T-1** | Record the exact Phomemo and Core Innovations models tested, whether each used Classic Bluetooth or BLE, and whether USB has been tried (PRD section 7). |
 | **T-9** | Confirm or change the **Proposed** decisions D-2, D-4 to D-6, and D-8 (PRD section 10). |
+| **T-27** | Turn on Dependabot alerts and security updates (Settings → Code security). They are off, so nothing warns about known problems in the libraries the app uses. |
 
 ## Now: reliability & privacy
 
@@ -21,7 +22,6 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | :--- | :--- | :--- | :--- |
 | **T-2** | Move print execution out of `viewModelScope` so closing the app's screen does not cancel a print; make the wake lock last the whole job (now 25 min). Start: `MainViewModel.launch*PrintJob`, `PrintForegroundService`. | ENG-4 | — |
 | **T-3** | Key `ThermalPrintJobBridge` by job ID so a second job cannot cancel or receive progress from the first; make cancelling from Android stop the active print; add a visible queue. | PRINT-5, ENG-6 | — |
-| **T-6** | Make `release.yml` fail when signing secrets are missing instead of publishing a debug-signed APK; also run lint there. Update the README signing note. | NFR-8 | — |
 | **T-4** | Save full settings (crop, tiles, tone, length, icons) in history so reprints match; handle missing source files. | HIST-2, HIST-3 | — |
 
 ## Next: planned experience
@@ -49,12 +49,17 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
-| **T-20** | Update Android SDK, Gradle plugin, Kotlin, and libraries; consider Dependabot and pinning GitHub Actions to commit SHAs. | NFR-4 | — |
+| **T-20** | Update Android SDK, Gradle plugin, Kotlin, and libraries (AGP 8.5.2, Gradle 8.7, Kotlin 2.0.21, `compileSdk`/`targetSdk` 34, Compose BOM 2024.09, Robolectric 4.13 are all a year or more old). Do it alongside PrintImposer, ThermalBannerIcons and ezsign, which share the same setup. | NFR-4 | — |
+| **T-28** | Pin GitHub Actions to full commit SHAs (with the version in a comment) and add a `.github/dependabot.yml` for `github-actions` and `gradle` so the pins and libraries stay current. Needs network access to look up the SHAs. | — | — |
+| **T-29** | Add `distributionSha256Sum` to `gradle/wrapper/gradle-wrapper.properties` (from the official Gradle checksum page) so a tampered Gradle download is refused. Do it with T-20 when Gradle is updated. | — | — |
+| **T-30** | Cap the size of files copied from Share/Open with into the cache (`PrintMediaCache.copyUriToCache` copies without a limit, so a huge shared file can fill storage before pruning runs). Pick a limit that still fits long PDF banners. | ENG-6 | — |
 | **T-21** | Accessibility pass: TalkBack, touch targets, large fonts. | NFR-5 | — |
 | **T-22** | Test what is still uncovered: fake Bluetooth/USB transports, `ThermalPrintService` and its bridge, PDF rendering, icon import, memory, and emulator tests for setup and Share. Line coverage is about 62%; `ThermalBluetoothTransport` is about 5%. | Section 9 | — |
 | **T-23** | Split `ThermalBannerApp.kt` (3,100+ lines) by tab and `MainViewModel.kt` (2,300+) by responsibility. Claim this alone: it conflicts with most other work. | — | — |
 
 ## Done
+
+- 2026-12-23 (`claude`): Code and security review. Files from other apps are now opened only as `content://` links served by another app (`IncomingUriPolicy`), so another app cannot hand over a `file://` link into this app's private storage. The USB permission request wraps an explicit `Intent`; on Android 14 the old implicit mutable `PendingIntent` is refused by the system. Release workflow fails without signing secrets, runs lint, validates the tag, keeps passwords to the build step and attests build provenance (was T-6); both workflows use read-only tokens by default. Not tried on a real device or printer; verified by CI only.
 
 - 2026-12-23 (`claude`): Reviewed the PRD against v2.5.0, added statuses and acceptance criteria, created this list, and set up shared agent instructions.
 - 2026-12-23 (`claude`): Easy / Advanced Mode, plain-language help with a word list, and decluttered tabs (was T-10, T-12, T-24, T-25). Added Robolectric and Compose screen tests, a coverage report, and screen pictures in CI. Bugs found and fixed: Print did nothing visible when Bluetooth was off or not allowed; cropped pictures and PDFs could print the cropped-away part in the margins; no label size was highlighted on small printers. Verified on a real foldable Android device and thermal printer. Follow-up review fixes: repeatable status banner dismissal, hiding empty `More options` on small printers without media, Bluetooth permission/off feedback plus active-session disconnect in Easy Mode, zoomed-out PDF banner crop clipping, and `TemporaryFolder` cleanup in tests.
