@@ -19,7 +19,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
-| **T-5** | Stop saving Wi-Fi passwords in history, scrub existing entries on upgrade, and exclude history from Android backup and device transfer. Start: `MainViewModel.printLabelMaker`, `PrintHistoryStore`, manifest `allowBackup`. | NFR-3 | — |
+| **T-5** | Stop saving Wi-Fi passwords in history, scrub existing entries on upgrade, and exclude history from Android backup and device transfer. Start: `MainViewModel.printLabelMaker`, `PrintHistoryStore`, manifest `allowBackup`. | NFR-3 | `claude` / `claude/serene-goodall-us4oy0` |
 | **T-2** | Move print execution out of `viewModelScope` so closing the app's screen does not cancel a print; make the wake lock last the whole job (now 25 min). Start: `MainViewModel.launch*PrintJob`, `PrintForegroundService`. | ENG-4 | — |
 | **T-3** | Key `ThermalPrintJobBridge` by job ID so a second job cannot cancel or receive progress from the first; make cancelling from Android stop the active print; add a visible queue. | PRINT-5, ENG-6 | — |
 | **T-6** | Make `release.yml` fail when signing secrets are missing instead of publishing a debug-signed APK; also run lint there. Update the README signing note. | NFR-8 | — |
