@@ -1233,7 +1233,7 @@ private fun MediaBannerTab(
             }
 
             if (media.error != null) {
-                Text(media.error, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodyMedium)
+                Text(if (easy) EasyLabels.mediaError(media.error) else media.error, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodyMedium)
             }
 
             HelpOptionLabel(

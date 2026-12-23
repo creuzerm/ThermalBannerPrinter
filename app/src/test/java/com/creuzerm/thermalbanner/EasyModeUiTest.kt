@@ -266,6 +266,22 @@ class EasyModeUiTest {
     }
 
     @Test
+    fun aBrokenPicture_isExplainedPlainlyAndInDetailOnlyInAdvancedMode() {
+        val file = tempDir.newFile("broken.png").apply { writeText("not a picture") }
+        compose.runOnIdle { vm.setMediaUri(Uri.fromFile(file), "image/png", "broken.png") }
+        compose.waitUntil(15_000) {
+            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+            vm.uiState.value.mediaState.error != null
+        }
+        openTab("Pictures")
+        compose.onNodeWithText("could not be opened", substring = true).assertExists()
+        compose.onAllNodesWithText("Unable to open image URI", substring = true).assertCountEquals(0)
+        compose.runOnIdle { vm.setAdvancedMode(true) }
+        compose.onNodeWithText("Unable to open image URI", substring = true).assertExists()
+        compose.runOnIdle { assertTrue(vm.uiState.value.logs.any { "Unable to open image URI" in it }) }
+    }
+
+    @Test
     fun screenshots_phone() = shootAll("phone")
 
     @Test

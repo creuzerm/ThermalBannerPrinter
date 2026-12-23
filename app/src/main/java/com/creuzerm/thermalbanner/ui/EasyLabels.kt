@@ -97,21 +97,40 @@ object EasyLabels {
     fun idleMessage(message: String): String? = when {
         message == "Ready" -> null
         message.startsWith("Failed:") || message.startsWith("Error:") ->
-            "That did not print. Check that the printer is on, close by, and has paper, then try again.\n(Details: ${
-                message.substringAfter(':').trim()
-            })"
+            printFailure(message.substringAfter(':').trim())
         message == "No printer linked" ->
             "This printer is not connected yet. Open the Printer tab and tap its name under Find a printer."
         message == "No USB printer connected" ->
             "The app cannot see the printer. Check that the cable is plugged in at both ends."
-        message == "Bluetooth is off" ->
-            "Bluetooth is off, so the app cannot reach the printer. Turn it on in your device's settings, then try again."
-        message == "Bluetooth permission needed" ->
-            "The app needs your OK to use Bluetooth. Tap Allow, then try again."
+        message == "Bluetooth is off" -> BLUETOOTH_OFF
+        message == "Bluetooth permission needed" -> BLUETOOTH_NOT_ALLOWED
         message == "Cancelled" -> "Printing stopped."
         message.endsWith(" complete") -> "All done!"
         else -> message
     }
+
+    /**
+     * A failed print in everyday words. The technical [detail] picks the advice but is never shown:
+     * it stays in Advanced Mode and the diagnostic log.
+     */
+    private fun printFailure(detail: String): String = when {
+        detail.contains("Bluetooth is turned off") -> BLUETOOTH_OFF
+        detail.contains("BLUETOOTH_CONNECT") -> BLUETOOTH_NOT_ALLOWED
+        detail.contains(FILE_GONE) -> mediaError(detail)
+        detail.contains("USB") ->
+            "That did not print. Check that the printer is on and the cable is plugged in at both ends, then try again."
+        else -> "That did not print. Check that the printer is on, close by, and has paper, then try again."
+    }
+
+    /** A picture or PDF that would not load, in everyday words. */
+    fun mediaError(detail: String): String =
+        if (detail.contains(FILE_GONE)) "The app no longer has that file. Choose it again, then print."
+        else "That file could not be opened. Try again, or choose another one."
+
+    private const val FILE_GONE = "no longer available"
+    private const val BLUETOOTH_OFF =
+        "Bluetooth is off, so the app cannot reach the printer. Turn it on in your device's settings, then try again."
+    private const val BLUETOOTH_NOT_ALLOWED = "The app needs your OK to use Bluetooth. Tap Allow, then try again."
 
     /** Printer health in everyday words; only includes what the printer actually reported. */
     fun statusLines(status: M832Protocol.PrinterHardwareStatus): List<String> {

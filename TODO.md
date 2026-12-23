@@ -5,7 +5,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 **Using this file**
 - To claim an item, set **Owner** to `claude`, `antigravity`, or a person, add the branch, and push that change before starting.
 - When done, delete the row, add a line under **Done**, and update the matching PRD status in the same change.
-- New items take the next unused number. Never reuse one. **Next ID: T-26**
+- New items take the next unused number. Never reuse one. **Next ID: T-27**
 - This repository is public: no passwords, MAC addresses, or personal details here.
 
 ## Needs the owner
@@ -43,6 +43,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | **T-7** | A banner length chosen in Android's Print dialog (such as 10 ft) is loaded with auto length still on, so the chosen length seems to be ignored. Decide the intended behaviour, then fix or document it. | PRINT-2 | — |
 | **T-8** | An unsaved USB printer with an unknown name gets a different default protocol in `ThermalPrintService` than in the app. Share one detection function. | PRINT-1, ENG-2 | — |
 | **T-17** | Apply cooldown pauses to sheets and labels, or say in the help that they are banner-only. | ENG-9 | — |
+| **T-26** | A failed icon import shows nothing: `iconStatusMessage` is set but no screen displays it. Show it, in plain words in Easy Mode. | UX-1 | — |
 | **T-19** | History records a job before checking that it can start, so prints that never ran are listed. | HIST-1 | — |
 
 ## Maintenance

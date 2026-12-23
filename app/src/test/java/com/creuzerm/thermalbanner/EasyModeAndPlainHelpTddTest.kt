@@ -123,11 +123,38 @@ class EasyModeAndPlainHelpTddTest {
     }
 
     @Test
-    fun easyMessagesSayWhatToDoNextAndKeepTheErrorDetail() {
+    fun easyErrorsNeverShowTechnicalDetail() {
+        val technical = Regex("\\b(GATT|BLE|SPP|USB|status|bulk|socket|content|null|EACCES|SVG|URI)\\b|[0-9]{2,}|_", RegexOption.IGNORE_CASE)
+        val raw = listOf(
+            "GATT service discovery failed (133)", "Could not open SPP connection: read failed, socket might closed, read ret: -1",
+            "BLE characteristic write failed with status=14", "USB bulk transfer failed at 4096 bytes (code=-1)",
+            "Unable to open image URI: content://media/external/images/42",
+            "Missing BLUETOOTH_CONNECT permission", "open failed: EACCES (Permission denied)", "null"
+        )
+        for (detail in raw) {
+            for (copy in listOf(
+                EasyLabels.idleMessage("Failed: $detail"), EasyLabels.idleMessage("Error: $detail"),
+                EasyLabels.mediaError(detail)
+            )) {
+                assertFalse("'$detail' became '$copy'", technical.containsMatchIn(copy.orEmpty()))
+                assertTrue("'$copy' must say what to do", Regex("again|Allow|another").containsMatchIn(copy.orEmpty()))
+            }
+        }
+    }
+
+    @Test
+    fun easyErrorsKeepASpecificFixWhenTheCauseIsKnown() {
+        assertTrue(EasyLabels.idleMessage("Failed: Bluetooth is turned off")!!.contains("Turn it on"))
+        assertTrue(EasyLabels.idleMessage("Failed: Missing BLUETOOTH_CONNECT permission")!!.contains("Allow"))
+        assertTrue(EasyLabels.idleMessage("Failed: USB printer disconnected")!!.contains("cable"))
+        val gone = "Cached document is no longer available — please share or pick the file again."
+        assertTrue(EasyLabels.idleMessage("Failed: $gone")!!.contains("Choose it again"))
+        assertTrue(EasyLabels.mediaError(gone).contains("Choose it again"))
+    }
+
+    @Test
+    fun easyIdleMessages() {
         assertNull(EasyLabels.idleMessage("Ready"))
-        val failure = EasyLabels.idleMessage("Failed: socket closed").orEmpty()
-        assertTrue(failure.contains("try again"))
-        assertTrue(failure.contains("socket closed"))
         assertEquals("All done!", EasyLabels.idleMessage("Banner complete"))
         assertEquals("Something new", EasyLabels.idleMessage("Something new"))
     }

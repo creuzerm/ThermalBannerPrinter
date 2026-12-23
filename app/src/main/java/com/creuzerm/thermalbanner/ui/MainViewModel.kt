@@ -1461,7 +1461,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
+            } catch (c: CancellationException) {
+                throw c
             } catch (t: Throwable) {
+                appendLog("Could not load file: ${t.message}")
                 _uiState.update { cur ->
                     cur.copy(mediaState = cur.mediaState.copy(error = t.message ?: "Failed to load file"))
                 }
