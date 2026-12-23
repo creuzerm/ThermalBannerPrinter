@@ -245,7 +245,6 @@ class PrintSurvivesClosingAppTest {
         printStripThenCloseAtOnce()
         val before = bytesPrinted
         val second = Screen()
-        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, FakePrinterSocket.openLinks)
         second.vm.printCalibrationStrip()
         waitFor("the next print") { bytesPrinted > before }

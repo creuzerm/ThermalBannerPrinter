@@ -11,13 +11,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,7 +57,7 @@ class PrintExecutionHost private constructor(private val app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val current = AtomicReference<PrintRun?>(null)
     private val openScreens = AtomicInteger(0)
-    private var screenReopened: CompletableDeferred<Unit>? = null
+    private val finishing = AtomicReference<PrintRun?>(null)
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private val _status = MutableStateFlow(PrintStatus())
@@ -71,7 +71,12 @@ class PrintExecutionHost private constructor(private val app: Application) {
 
     fun onScreenOpened() {
         openScreens.incrementAndGet()
-        screenReopened?.complete(Unit)
+        // Ends a wait for the printer at once, so the link is kept and Print works straight away.
+        val waiting = finishing.getAndSet(null) ?: return
+        if (current.compareAndSet(waiting, null)) {
+            waiting.job.cancel()
+            PrintForegroundService.stop(app)
+        }
     }
 
     fun onScreenClosed() {
@@ -90,19 +95,13 @@ class PrintExecutionHost private constructor(private val app: Application) {
             transport.disconnectAll()
             return
         }
-        val reopened = CompletableDeferred<Unit>().also { screenReopened = it }
         launchPrint { run ->
-            try {
-                while (!hasOpenScreen) {
-                    val remainingMs = transport.heldDrainRemainingMs()
-                    if (remainingMs <= 0L) break
-                    run.notifyProgress("Finishing print", 0f, "Waiting for the printer to finish")
-                    withContext(Dispatchers.Default) {
-                        withTimeoutOrNull(remainingMs.coerceAtMost(KEEP_AWAKE_EVERY_MS)) { reopened.await() }
-                    }
-                }
-            } finally {
-                if (!hasOpenScreen) transport.disconnectAll()
+            finishing.set(run)
+            while (true) {
+                val remainingMs = transport.heldDrainRemainingMs()
+                if (remainingMs <= 0L) break // the end of this run then disconnects
+                run.notifyProgress("Finishing print", 0f, "Waiting for the printer to finish")
+                withContext(Dispatchers.Default) { delay(remainingMs.coerceAtMost(KEEP_AWAKE_EVERY_MS)) }
             }
         }
     }
@@ -126,6 +125,7 @@ class PrintExecutionHost private constructor(private val app: Application) {
         val run = current.getAndSet(null)
         run?.job?.cancel()
         PrintForegroundService.stop(app)
+        if (!hasOpenScreen) transport.disconnectAll()
         log("Print job cancelled by user.")
         _status.value = PrintStatus(message = "Cancelled")
     }
