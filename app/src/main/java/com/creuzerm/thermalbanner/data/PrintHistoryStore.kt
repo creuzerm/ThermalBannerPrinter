@@ -22,11 +22,17 @@ data class PrintHistoryEntry(
 class PrintHistoryStore(context: Context) {
     private val prefs = context.getSharedPreferences("thermal_print_history", Context.MODE_PRIVATE)
 
-    fun load(): List<PrintHistoryEntry> =
-        entriesFromJson(prefs.getString("entries_json", null))
+    /** Loads history and cleans up what older versions stored: Wi-Fi passwords, or text that cannot be read. */
+    fun load(): List<PrintHistoryEntry> {
+        val raw = prefs.getString("entries_json", null) ?: return emptyList()
+        val stored = entriesFromJson(raw)
+        val safe = stored.map(::withoutWifiPassword)
+        if (stored.isEmpty()) clear() else if (safe != stored) save(safe)
+        return safe
+    }
 
     fun record(entry: PrintHistoryEntry): List<PrintHistoryEntry> {
-        val updated = mergeEntry(load(), entry)
+        val updated = mergeEntry(load(), withoutWifiPassword(entry))
         save(updated)
         return updated
     }
@@ -40,6 +46,15 @@ class PrintHistoryStore(context: Context) {
     }
 
     companion object {
+        /** Passwords are printed but never stored. */
+        fun withoutWifiPassword(entry: PrintHistoryEntry): PrintHistoryEntry {
+            if (entry.kind != PrintJobKind.LABEL_MAKER) return entry
+            val payload = runCatching { JSONObject(entry.payloadJson) }.getOrNull() ?: return entry.copy(payloadJson = "{}")
+            if (!payload.has("wifiPass")) return entry
+            payload.remove("wifiPass")
+            return entry.copy(payloadJson = payload.toString())
+        }
+
         fun mergeEntry(
             existing: List<PrintHistoryEntry>,
             entry: PrintHistoryEntry,

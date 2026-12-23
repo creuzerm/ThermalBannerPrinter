@@ -113,6 +113,7 @@ data class FeatureHelpEntry(
 
 /** Position of the Driver tab, which is only shown in Advanced Mode. */
 const val DRIVER_TAB_INDEX = 4
+const val LABELS_TAB_INDEX = 2
 
 data class AppGuideSection(
     val tabIndex: Int?,
@@ -612,7 +613,7 @@ object FeatureHelpCatalog {
             id = HelpTopicId.PRINTER_HISTORY,
             title = "Recent Jobs (One-Tap Re-Print)",
             summary = "Lists recently printed banners, labels, and documents locally so you can reprint them in one tap.",
-            whenToUse = "Tap any past job to send it straight to the active printer again without reloading the file.",
+            whenToUse = "Tap any past job to send it straight to the active printer again without reloading the file. Wi-Fi labels ask for the password again because it is never saved.",
             example = "Re-print a shipping label or banner strip immediately if paper jammed on the first attempt."
         ),
         FeatureHelpEntry(
