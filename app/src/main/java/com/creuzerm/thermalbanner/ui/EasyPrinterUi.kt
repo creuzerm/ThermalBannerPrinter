@@ -51,6 +51,7 @@ import com.creuzerm.thermalbanner.data.PrintHistoryEntry
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
 
 /** Easy Mode printer screen: choose, find, and test a printer without wire-level settings. */
@@ -76,6 +77,7 @@ fun EasyPrinterTab(
     onRequestBtPermissions: () -> Unit,
     onReprint: (PrintHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
+    onSetSystemPrintLength: (SystemPrintLengthMode) -> Unit,
     onSetAdvancedMode: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -292,6 +294,7 @@ fun EasyPrinterTab(
                 onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_PRINT_SETTINGS)) } },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Open Android print settings") }
+            SystemPrintLengthSetting(settings.systemPrintLengthMode, showHelpHints, onSetSystemPrintLength)
 
             MoreOptions(label = "More printer options") {
                 if (active != null) {
@@ -374,6 +377,26 @@ private fun ChoiceCard(
                 Icon(Icons.Rounded.CheckCircle, contentDescription = "In use", tint = MaterialTheme.colorScheme.primary)
             }
             trailing?.invoke()
+        }
+    }
+}
+
+/** Which banner length jobs from Android's Print dialog start with. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SystemPrintLengthSetting(
+    mode: SystemPrintLengthMode,
+    showHelpHints: Boolean,
+    onSetMode: (SystemPrintLengthMode) -> Unit
+) {
+    HelpOptionLabel("Banner Length from the Print Dialog", HelpTopicId.DRIVER_SYSTEM_PRINT_LENGTH, showHelpHints)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SystemPrintLengthMode.entries.forEach { choice ->
+            FilterChip(
+                selected = mode == choice,
+                onClick = { onSetMode(choice) },
+                label = { Text(EasyLabels.of(choice)) }
+            )
         }
     }
 }

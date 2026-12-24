@@ -37,7 +37,6 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
-| **T-7** | A banner length chosen in Android's Print dialog (such as 10 ft) is loaded with auto length still on, so the chosen length seems to be ignored. Decide the intended behaviour, then fix or document it. | PRINT-2 | — |
 | **T-19** | History records a job before checking that it can start, so prints that never ran are listed. Moving `recordHistory` after the checks is simple, but four existing tests rely on the old order with no printer linked; they need the fake printer socket from `PrintSurvivesClosingAppTest` first. | HIST-1 | — |
 
 ## Maintenance
@@ -57,6 +56,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 - 2026-12-24 (`claude`): The "Bluetooth is off" message has a **Turn on** button, and the Printer tab a **Turn on Bluetooth** button (was T-18). Both show Android's own question; without the Bluetooth permission the app asks for that first. Saying no leaves the button up with a plain message. Turning it on never starts a print by itself. Checked with simulated answers from Android, **not on a real device**.
 - 2026-12-23 (`claude`): The manual release form no longer starts with `v2.0.0` in its tag box. A release started with that value by accident replaced the app file on the old v2.0.0 release. The box is now empty and has to be filled in. Typing an old tag still replaces that release's files.
+- 2026-12-24 (`claude`): Banner length setting for Android Print (was T-7). A banner length picked in the Print dialog still keeps the page's real shape by default, but the Pictures tab now says so and offers the picked length with one tap. **Banner length from other apps** (Easy: Printer tab, Advanced: Driver tab) makes the picked length the default. Jobs with several pages always keep their shape, because the dialog's length is per page. Not tried on a real device or printer; verified by CI only.
 - 2026-12-23 (`claude`): Code and security review. Files from other apps are now opened only as `content://` links served by another app (`IncomingUriPolicy`), so another app cannot hand over a `file://` link into this app's private storage. The USB permission request wraps an explicit `Intent`; on Android 14 the old implicit mutable `PendingIntent` is refused by the system. Release workflow fails without signing secrets, runs lint, validates the tag, keeps passwords to the build step and attests build provenance (was T-6); both workflows use read-only tokens by default. Not tried on a real device or printer; verified by CI only.
 
 - 2026-12-23 (`claude`): Reviewed the PRD against v2.5.0, added statuses and acceptance criteria, created this list, and set up shared agent instructions.

@@ -18,6 +18,7 @@ import com.creuzerm.thermalbanner.protocol.PhomemoM832Driver
 import com.creuzerm.thermalbanner.protocol.PrinterCapabilities
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
 import com.creuzerm.thermalbanner.protocol.ThermalProtocolDriver
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.TextPrintMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -346,6 +347,8 @@ data class DriverSettings(
     val labelPostFeedUnits: Int = 0,
     val customPresets: List<CustomMediaPreset> = emptyList(),
     val sharedTextDefaultMode: TextPrintMode = TextPrintMode.BANNER,
+    /** Banner length for jobs from Android's Print dialog. */
+    val systemPrintLengthMode: SystemPrintLengthMode = SystemPrintLengthMode.KEEP_SHAPE,
     val showHelpHints: Boolean = true,
     /** False = Easy Mode (default): plain wording, everyday controls only. */
     val advancedMode: Boolean = false,
@@ -543,6 +546,10 @@ class PrinterPrefs(context: Context) {
                 prefs.getString("shared_text_default_mode", null),
                 TextPrintMode.BANNER
             ),
+            systemPrintLengthMode = enumValueOrDefault(
+                prefs.getString("system_print_length_mode", null),
+                SystemPrintLengthMode.KEEP_SHAPE
+            ),
             showHelpHints = prefs.getBoolean("show_help_hints", true),
             advancedMode = prefs.getBoolean("advanced_mode", false),
             savedPrinters = savedPrinters,
@@ -583,6 +590,7 @@ class PrinterPrefs(context: Context) {
             .putInt("label_post_feed_units", active?.labelPostFeedUnits ?: settings.labelPostFeedUnits)
             .putString("custom_presets_json", CustomMediaPreset.listToJson(settings.customPresets))
             .putString("shared_text_default_mode", settings.sharedTextDefaultMode.name)
+            .putString("system_print_length_mode", settings.systemPrintLengthMode.name)
             .putBoolean("show_help_hints", settings.showHelpHints)
             .putBoolean("advanced_mode", settings.advancedMode)
             .putString("saved_printers_json", SavedPrinterProfile.listToJson(settings.savedPrinters))

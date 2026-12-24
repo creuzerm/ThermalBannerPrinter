@@ -8,12 +8,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.creuzerm.thermalbanner.bluetooth.BtDeviceItem
 import com.creuzerm.thermalbanner.bluetooth.TransportMode
 import com.creuzerm.thermalbanner.data.PrinterPrefs
+import com.creuzerm.thermalbanner.printservice.StagedPrintJob
+import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.TextPrintMode
 import com.creuzerm.thermalbanner.ui.EasyLabels
 import com.creuzerm.thermalbanner.ui.MainViewModel
+import java.io.File
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,6 +42,23 @@ class MainViewModelTest {
         app = ApplicationProvider.getApplicationContext()
         vm = MainViewModel(app)
     }
+
+    @After
+    fun clearStagedJob() = ThermalPrintJobBridge.completeCurrentJob()
+
+    /** A job from Android's Print dialog, waiting on the Pictures tab. */
+    private fun stageJob(id: String, mediaSizeId: String, pageCount: Int = 1) {
+        ThermalPrintJobBridge.publish(
+            StagedPrintJob(
+                jobId = id, label = "Flyer", pdfFile = File(app.cacheDir, "$id.pdf"), targetProfileId = null,
+                fallbackMac = null, fallbackUsbDeviceId = null, mediaSizeId = mediaSizeId, copies = 1,
+                createdAtMs = 0L, pageCount = pageCount
+            )
+        )
+        vm.syncStagedPrintJob()
+    }
+
+    private val media get() = vm.uiState.value.mediaState
 
     private fun grantBluetooth() =
         shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
@@ -241,6 +263,39 @@ class MainViewModelTest {
         setBluetoothOn(false)
         vm.startScan()
         assertEquals("Bluetooth is off", vm.uiState.value.printStatus.message)
+    }
+
+    @Test
+    fun systemPrintLength_keepsThePageShapeUnlessAskedOtherwise() {
+        // TODO T-7: the length picked in Android's Print dialog.
+        stageJob("a", "BANNER_10FT")
+        assertTrue(media.autoLength)
+        assertEquals(10f, media.fixedLengthFeet)
+
+        vm.setStagedJobToPickedLength(true)
+        assertFalse("The waiting job changes", media.autoLength)
+        assertEquals("The setting does not", SystemPrintLengthMode.KEEP_SHAPE, settings.systemPrintLengthMode)
+        stageJob("b", "BANNER_10FT")
+        assertTrue("The next job follows the setting", media.autoLength)
+    }
+
+    @Test
+    fun systemPrintLength_settingAppliesToTheWaitingJobAndLaterOnes() {
+        stageJob("a", "BANNER_2FT")
+        vm.setSystemPrintLengthMode(SystemPrintLengthMode.PICKED_LENGTH)
+        assertFalse(media.autoLength)
+        assertEquals(2f, media.fixedLengthFeet)
+        assertEquals(SystemPrintLengthMode.PICKED_LENGTH, PrinterPrefs(app).load().systemPrintLengthMode)
+
+        stageJob("b", "BANNER_10FT")
+        assertFalse(media.autoLength)
+        assertEquals(10f, media.fixedLengthFeet)
+        stageJob("c", "BANNER_10FT", pageCount = 4)
+        assertTrue("Several pages must not be squashed into one length", media.autoLength)
+        stageJob("d", "STD_LETTER")
+        assertTrue("A page size is not a banner length", media.autoLength)
+        vm.setSystemPrintLengthMode(SystemPrintLengthMode.KEEP_SHAPE)
+        assertTrue(media.autoLength)
     }
 
     @Test

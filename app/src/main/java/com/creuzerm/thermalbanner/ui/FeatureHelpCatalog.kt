@@ -88,6 +88,7 @@ enum class HelpTopicId(val area: HelpArea) {
 
     // Driver Settings
     DRIVER_SYSTEM_PRINT(HelpArea.DRIVER),
+    DRIVER_SYSTEM_PRINT_LENGTH(HelpArea.DRIVER),
     DRIVER_HELP_HINTS(HelpArea.DRIVER),
     DRIVER_CUSTOM_PRESETS(HelpArea.DRIVER),
     DRIVER_ROLL_WIDTH(HelpArea.DRIVER),
@@ -631,6 +632,13 @@ object FeatureHelpCatalog {
             summary = "Opens Android Printing Settings so you can enable 'Thermal Banner Printer Driver' for all apps.",
             whenToUse = "Enable once after installing the app so Chrome, Gmail, Photos, and PDF apps see all your saved printers.",
             example = "Tap Open Android Print Settings -> Thermal Banner Printer Driver -> toggle On."
+        ),
+        FeatureHelpEntry(
+            id = HelpTopicId.DRIVER_SYSTEM_PRINT_LENGTH,
+            title = "Banner Length from the Print Dialog",
+            summary = "Decides whether a one-page job keeps its own proportions or prints at exactly the banner length picked in Android's Print dialog.",
+            whenToUse = "Keep the page's shape unless you often need exact lengths; multi-page jobs always keep their shape, and each job can be changed on the Pictures tab.",
+            example = "A Letter page sent with a 3 ft banner size prints about 11\" long, or stretched to 3 ft if you choose the picked length."
         ),
         FeatureHelpEntry(
             id = HelpTopicId.DRIVER_HELP_HINTS,

@@ -8,6 +8,7 @@ import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PixelCropRect
 import com.creuzerm.thermalbanner.render.TextPassStyle
 import com.creuzerm.thermalbanner.render.buildBannerPrintUnits
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.buildBannerTextPasses
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
@@ -17,9 +18,12 @@ import com.creuzerm.thermalbanner.render.computeFittedBounds
 import com.creuzerm.thermalbanner.render.computeSampleSize
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
+import com.creuzerm.thermalbanner.render.pickedBannerLengthFeet
 import com.creuzerm.thermalbanner.render.resolveStaticCrop
+import com.creuzerm.thermalbanner.render.startsAtPickedLength
 import com.creuzerm.thermalbanner.render.styleTrackingBonus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,6 +82,25 @@ class MediaSizingAndBridgeTddTest {
         assertNull(parseSystemMediaSizeId(null))
         assertNull(parseSystemMediaSizeId("  "))
         assertNull(parseSystemMediaSizeId("UNKNOWN_XYZ"))
+    }
+
+    @Test
+    fun pickedBannerLength_isKnownForEverySizeThatIsALengthOfRoll() {
+        assertEquals(10f, pickedBannerLengthFeet(parseSystemMediaSizeId("BANNER_10FT")))
+        assertEquals(0.5f, pickedBannerLengthFeet(parseSystemMediaSizeId("BANNER_6IN")))
+        assertEquals(3f, pickedBannerLengthFeet(parseSystemMediaSizeId("ROLL_58mm")))
+        for (other in listOf("STD_LETTER", "PROFILE_LABEL_4X6", "CUSTOM_preset_1", null)) {
+            assertNull(other, pickedBannerLengthFeet(parseSystemMediaSizeId(other)))
+        }
+    }
+
+    @Test
+    fun pickedBannerLength_isForcedOnlyWhenAskedForAndOnlyOnOnePage() {
+        assertTrue(startsAtPickedLength(SystemPrintLengthMode.PICKED_LENGTH, 10f, pageCount = 1))
+        assertFalse(startsAtPickedLength(SystemPrintLengthMode.KEEP_SHAPE, 10f, pageCount = 1))
+        assertFalse("Several pages must not be squashed", startsAtPickedLength(SystemPrintLengthMode.PICKED_LENGTH, 10f, pageCount = 3))
+        assertFalse("Page count unknown", startsAtPickedLength(SystemPrintLengthMode.PICKED_LENGTH, 10f, pageCount = 0))
+        assertFalse(startsAtPickedLength(SystemPrintLengthMode.PICKED_LENGTH, null, pageCount = 1))
     }
 
     @Test

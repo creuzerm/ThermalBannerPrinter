@@ -27,12 +27,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.creuzerm.thermalbanner.bluetooth.BtDeviceItem
+import com.creuzerm.thermalbanner.printservice.StagedPrintJob
+import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.ui.MainViewModel
 import com.creuzerm.thermalbanner.ui.ThermalBannerApp
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -312,6 +316,45 @@ class EasyModeUiTest {
         compose.runOnIdle { vm.setAdvancedMode(true) }
         compose.onNodeWithText("Unable to open image URI", substring = true).assertExists()
         compose.runOnIdle { assertTrue(vm.uiState.value.logs.any { "Unable to open image URI" in it }) }
+    }
+
+    @Test
+    fun aBannerFromAnotherApp_saysWhichLengthItWillUse() {
+        addPrinter()
+        val job = StagedPrintJob(
+            jobId = "ui-length", label = "Flyer", pdfFile = File(tempDir.root, "flyer.pdf"), targetProfileId = null,
+            fallbackMac = null, fallbackUsbDeviceId = null, mediaSizeId = "BANNER_3FT", copies = 1,
+            createdAtMs = 0L, pageCount = 1
+        )
+        try {
+            compose.runOnIdle {
+                ThermalPrintJobBridge.publish(job)
+                vm.syncStagedPrintJob()
+                vm.updateMediaOptions { it.copy(lengthFeet = 2f) }
+            }
+            compose.onNodeWithText("You picked 3.0 ft, but this will print 2.0 ft long", substring = true).assertIsDisplayed()
+            screenshot("phone-print-length")
+            compose.onNodeWithText("Make it 3.0 ft").performScrollTo().performClick()
+            compose.onNodeWithText("This will print 3.0 ft long", substring = true).assertIsDisplayed()
+            compose.runOnIdle { assertFalse(vm.uiState.value.mediaState.autoLength) }
+            compose.onNodeWithText("Keep its real shape").performScrollTo().performClick()
+            compose.runOnIdle { assertTrue(vm.uiState.value.mediaState.autoLength) }
+        } finally {
+            ThermalPrintJobBridge.completeCurrentJob()
+        }
+    }
+
+    @Test
+    fun thePrintLengthSetting_isOnThePrinterTabAndTheDriverTab() {
+        openTab("Printer")
+        compose.onNodeWithText("Keep the page's shape").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Use the length I picked").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(SystemPrintLengthMode.PICKED_LENGTH, vm.uiState.value.settings.systemPrintLengthMode)
+            vm.setAdvancedMode(true)
+        }
+        openTab("Driver")
+        compose.onNodeWithText("Use the length I picked").performScrollTo().assertIsSelected()
     }
 
     @Test
