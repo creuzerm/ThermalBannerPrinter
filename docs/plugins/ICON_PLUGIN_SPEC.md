@@ -161,7 +161,7 @@ Icons integrate uniformly across the three in-app studios using a **two-tier pla
    - **Text Banner Studio (`TextBannerConfig`):**
      - `leftIcon: BannerIconSlot?` and `rightIcon: BannerIconSlot?` flanking the text block inside any active `BannerBorderStyle`.
      - `mirrorLeftToRight: Boolean = true` convenience toggle: automatically mirrors the left bookend horizontally onto the right end (ideal for symmetrical celebratory banners, arrows, crowns, or ribbons).
-     - **Layout Coupling:** `TextBannerSource` reserves horizontal flanking width (`slotWidth + gapPx`) when measuring text length in both `autoLength = true` and fixed-length modes (`0.5–32 ft`), ensuring icons never collide with borders or clipped glyphs across `1×–3×` Mega-Banner tiles.
+     - **Layout Coupling:** `TextBannerSource` reserves horizontal flanking width (`slotWidth + gapPx`) when measuring text length in both `autoLength = true` and fixed-length modes (`0.5–32 ft`), ensuring icons never collide with borders or clipped glyphs across `1×–4×` Mega-Banner tiles.
    - **Quick Label Maker (`LabelMakerConfig`):**
      - `badgeIcon: LabelIconSlot?` slot positioned cleanly according to `LabelTemplate` (`STORAGE_BIN` header/corner badge, `QR_TEXT` / `WIFI_QR` header emblem, `ADDRESS` return-label corner mark, `BARCODE_128` side badge) without overlapping scannable ZXing quiet zones.
 2. **Shared Sticker Overlay Layer (`List<IconOverlay>`):**
@@ -181,7 +181,7 @@ To preserve Core's `< 4 MB` peak bitmap guarantee across `32 ft` (`115,200` dots
 
 - **No Full-Banner Icon Bitmaps:** Icons are never composited into a full-banner offscreen bitmap.
 - **Rasterized Sprite Cache per Job (Bounded Size):**
-  - Before streaming begins, each distinct `(iconRef, targetPixelW, targetPixelH, thermalStyle, mirror)` used by the job is rendered **once** into a small reusable `Bitmap` capped to its drawn bounding box (for a bookend on an `8.5"` `300 DPI` banner, at most ~`1,800 × 1,800` px; for `3×` Mega-Banners, each tile crops only the intersecting vertical slice or renders via SVG `Picture` directly into the `256`-row band `Canvas`).
+  - Before streaming begins, each distinct `(iconRef, targetPixelW, targetPixelH, thermalStyle, mirror)` used by the job is rendered **once** into a small reusable `Bitmap` capped to its drawn bounding box (for a bookend on an `8.5"` `300 DPI` banner, at most ~`1,800 × 1,800` px; for `2×–4×` Mega-Banners, each tile crops only the intersecting vertical slice or renders via SVG `Picture` directly into the `256`-row band `Canvas`).
   - SVG inputs use a lightweight Android SVG-to-`Picture`/`Canvas` library (e.g., `AndroidSVG`) so vector strokes remain razor-sharp at arbitrary Mega-Banner dimensions before monochrome dithering/thresholding.
   - PNG inputs decode via `ImageDecoder` / `BitmapFactory` with `inSampleSize` bounds guarding against oversized user-imported PNGs.
 - **Band-Intersecting Draw:** Inside `renderBand(startY, bandHeight, bitmap)` / `renderPageBand(...)`, only slots or overlays whose bounding rectangle `[top, bottom]` intersects `[startY, startY + bandHeight)` are drawn onto the active band `Canvas` after applying the band translation/rotation matrix.

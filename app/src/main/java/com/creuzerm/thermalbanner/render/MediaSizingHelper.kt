@@ -52,6 +52,24 @@ fun clampBannerLengthFeet(feet: Float): Float {
     return ((clamped * 4f).roundToInt() / 4f).coerceIn(0.25f, 32.0f)
 }
 
+/** Most side-by-side strips in one Mega-Banner or poster, for text, pictures, and PDFs. */
+const val MAX_BANNER_STRIPS = 4
+
+/**
+ * Whether the printhead should rest before the next strip or copy. Each strip counts its own cooldown pauses from
+ * zero, so without this, several strips shorter than the cooldown distance would print back to back with no rest.
+ */
+fun restsBeforeNextStrip(linesSinceRest: Int, nextStripLines: Int, cooldownEveryLines: Int): Boolean =
+    cooldownEveryLines > 0 && linesSinceRest > 0 &&
+        linesSinceRest + min(nextStripLines, cooldownEveryLines) > cooldownEveryLines
+
+/** Lines printed since the last cooldown pause once a strip of [stripLines] is done. */
+fun linesSinceRestAfterStrip(linesSinceRest: Int, stripLines: Int, cooldownEveryLines: Int): Int = when {
+    cooldownEveryLines <= 0 -> 0
+    stripLines >= cooldownEveryLines -> stripLines % cooldownEveryLines
+    else -> linesSinceRest + stripLines
+}
+
 /**
  * Clamps content scale percentage to [25%, 150%].
  */
@@ -188,7 +206,7 @@ fun computeTileIndices(
     verticalTiles: Int,
     printAllTiles: Boolean,
     tileIndex: Int,
-    maxTiles: Int = 4
+    maxTiles: Int = MAX_BANNER_STRIPS
 ): List<Int> {
     val tiles = verticalTiles.coerceIn(1, maxTiles.coerceAtLeast(1))
     return if (tiles > 1 && printAllTiles) {
