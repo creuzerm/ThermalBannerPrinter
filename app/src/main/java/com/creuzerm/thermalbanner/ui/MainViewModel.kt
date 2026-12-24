@@ -63,14 +63,14 @@ import com.creuzerm.thermalbanner.render.TextNoteAlignment
 import com.creuzerm.thermalbanner.render.TextNoteLayoutHelper
 import com.creuzerm.thermalbanner.render.TextPrintMode
 import com.creuzerm.thermalbanner.render.buildBannerPrintUnits
+import com.creuzerm.thermalbanner.render.linesSinceRestAfterStrip
+import com.creuzerm.thermalbanner.render.restsBeforeNextStrip
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.extractLumaStats
-import com.creuzerm.thermalbanner.render.linesSinceRestAfterStrip
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
 import com.creuzerm.thermalbanner.render.renderAdjustedTonePreviewBitmap
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
-import com.creuzerm.thermalbanner.render.restsBeforeNextStrip
 import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.service.PrintExecutionHost
 import com.creuzerm.thermalbanner.usb.UsbPrinterDevice

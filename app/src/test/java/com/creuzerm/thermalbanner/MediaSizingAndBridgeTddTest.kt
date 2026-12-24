@@ -14,12 +14,12 @@ import com.creuzerm.thermalbanner.render.clampScalePercent
 import com.creuzerm.thermalbanner.render.computeBannerStrokeMetrics
 import com.creuzerm.thermalbanner.render.computeCroppedPixelRect
 import com.creuzerm.thermalbanner.render.computeFittedBounds
+import com.creuzerm.thermalbanner.render.linesSinceRestAfterStrip
+import com.creuzerm.thermalbanner.render.restsBeforeNextStrip
 import com.creuzerm.thermalbanner.render.computeSampleSize
 import com.creuzerm.thermalbanner.render.computeTileIndices
-import com.creuzerm.thermalbanner.render.linesSinceRestAfterStrip
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
 import com.creuzerm.thermalbanner.render.resolveStaticCrop
-import com.creuzerm.thermalbanner.render.restsBeforeNextStrip
 import com.creuzerm.thermalbanner.render.styleTrackingBonus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
