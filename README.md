@@ -92,7 +92,7 @@ See [PRD.md](PRD.md) for product requirements and what is shipped or planned, [T
 | `app/src/main/java/com/creuzerm/thermalbanner/service/` | `PrintExecutionHost` (owns the running print and printer connections, independent of the screen), `PrintForegroundService` (Android connected-device foreground service + partial wake lock) |
 | `app/src/main/java/com/creuzerm/thermalbanner/data/` | `PrinterPrefs` (`SavedPrinterProfile`, `CustomMediaPreset`, `DriverSettings`), `PrintHistoryStore`, and `PrintMediaCache` |
 | `app/src/main/java/com/creuzerm/thermalbanner/ui/` | `MainViewModel`, `EasyLabels.kt`, `EasyPrinterUi.kt`, `PlainLanguageHelp.kt`, `StudioTabLayout.kt`, `IconStudioUi.kt`, `FeatureHelpCatalog.kt`, `FeatureHelpUi.kt`, and Jetpack Compose UI (`ThermalBannerApp.kt`) |
-| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD & Robolectric/Compose tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`, `IconContextSeedingTddTest.kt`, `ImageToneAndContrastTddTest.kt`, `TextNoteModeTddTest.kt`, `FeatureHelpCatalogTddTest.kt`, `EasyModeAndPlainHelpTddTest.kt`, `EasyModeUiTest.kt`, `MainViewModelTest.kt`, `AppManifestContractTest.kt`, `PrinterPrefsPersistenceTest.kt`, `PictureAndIconOutputTest.kt`, `RenderedOutputTest.kt`, `ShareIntoAppTest.kt`) |
+| `app/src/test/java/com/creuzerm/thermalbanner/` | JVM TDD & Robolectric/Compose tests (`M832ProtocolTest.kt`, `MultiPrinterDriverTest.kt`, `TransportAndProfileTddTest.kt`, `MediaSizingAndBridgeTddTest.kt`, `CiReliabilityAndPrintServiceTddTest.kt`, `BluetoothDrainAndFlowControlTddTest.kt`, `IconPluginAndLayoutTddTest.kt`, `IconContextSeedingTddTest.kt`, `ImageToneAndContrastTddTest.kt`, `TextNoteModeTddTest.kt`, `FeatureHelpCatalogTddTest.kt`, `EasyModeAndPlainHelpTddTest.kt`, `EasyModeUiTest.kt`, `MainViewModelTest.kt`, `AppManifestContractTest.kt`, `PrinterPrefsPersistenceTest.kt`, `PictureAndIconOutputTest.kt`, `RenderedOutputTest.kt`, `ShareIntoAppTest.kt`, `TurnOnBluetoothTest.kt`) |
 
 ---
 
@@ -159,6 +159,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full TDD guide. In brief:
 - **100% Local & Offline:** No analytics, telemetry, ads, or network calls (`AndroidManifest.xml` does not declare `INTERNET`). See [SECURITY.md](SECURITY.md).
 - **Permissions Used:**
   - `BLUETOOTH_CONNECT` & `BLUETOOTH_SCAN` (`neverForLocation`; legacy BT/location permissions scoped to `maxSdkVersion="30"`): Discover and print to Bluetooth thermal printers.
+    If Bluetooth is off, **Turn on Bluetooth** shows Android's own question. The app never switches Bluetooth on by itself.
   - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `WAKE_LOCK`: Keep long banner print jobs running if the screen turns off or the app is closed.
   - `POST_NOTIFICATIONS`: Show live print progress and the **Cancel** action.
   - `android.hardware.usb.host` (`required="false"`): Optional USB-C OTG printing.

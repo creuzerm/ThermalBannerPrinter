@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Print
@@ -60,6 +61,7 @@ fun EasyPrinterTab(
     showHelpHints: Boolean,
     onOpenAppGuide: () -> Unit,
     onScan: () -> Unit,
+    onTurnOnBluetooth: () -> Unit,
     onRefresh: () -> Unit,
     onSelectSavedPrinter: (String) -> Unit,
     onAddPrinterTemplate: (DriverRegistry.PrinterTemplate) -> Unit,
@@ -167,10 +169,11 @@ fun EasyPrinterTab(
             HelpOptionLabel("Bluetooth & USB Discovery", HelpTopicId.PRINTER_DISCOVERY, showHelpHints)
             if (!state.isBluetoothEnabled) {
                 Text(
-                    "Bluetooth is off. Turn it on in your device's settings, or plug the printer in with a cable.",
+                    "Bluetooth is off. Turn it on, or plug the printer in with a cable.",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
+                TurnOnBluetoothButton(state.printStatus.message, onTurnOnBluetooth)
             }
             Button(
                 onClick = {
@@ -317,6 +320,17 @@ fun EasyPrinterTab(
             }
         }
     )
+}
+
+/** Printer tab button for switching Bluetooth on. Hidden while the message bar at the top already offers the same thing. */
+@Composable
+fun TurnOnBluetoothButton(statusMessage: String, onTurnOnBluetooth: () -> Unit) {
+    if (MainViewModel.isBluetoothOffMessage(statusMessage)) return
+    OutlinedButton(onClick = onTurnOnBluetooth, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Rounded.Bluetooth, null)
+        Spacer(Modifier.width(8.dp))
+        Text("Turn on Bluetooth")
+    }
 }
 
 @Composable

@@ -190,7 +190,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 
 | Situation | Required behaviour | Status |
 | :--- | :--- | :--- |
-| Bluetooth off, permission denied, or no printer linked | Do not start; say what to fix and offer a way there. | **Partial** (T-18): **Print** says what is wrong; missing permission and missing printer have a button, Bluetooth off does not |
+| Bluetooth off, permission denied, or no printer linked | Do not start; say what to fix and offer a way there. | **Shipped**: **Print** says what is wrong, with a button for each: allow Bluetooth, turn Bluetooth on (Android's own question), or choose a printer |
 | Connection drops mid-job | Stop, mark the Android job failed, say so, and keep the file for retry. Never resume silently mid-image. | **Shipped** |
 | Stale persistent session | Reconnect once, only if no bytes were sent. | **Shipped** |
 | Paper out, cover open, or overheat mid-job | Report it if the printer does; otherwise state only that data was sent. | **Planned** (T-16) |

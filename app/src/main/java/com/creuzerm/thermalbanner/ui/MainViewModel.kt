@@ -296,6 +296,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 usbDevices = usbList
             )
         }
+        // Turned on some other way, such as from Android's quick settings: the old message is no longer true.
+        if (btEnabled && isBluetoothOffMessage(printHost.status.value.message)) dismissStatusMessage()
+    }
+
+    /** Android's "turn on Bluetooth" question was answered. Never starts a print by itself, so no paper is wasted. */
+    fun onTurnOnBluetoothAnswered() {
+        refreshPermissionsAndDevices()
+        val isOn = transport.isBluetoothEnabled()
+        appendLog(if (isOn) "Bluetooth was turned on." else "Bluetooth was not turned on.")
+        updatePrintStatus {
+            if (it.isPrinting) it else PrintStatus(message = if (isOn) BLUETOOTH_NOW_ON else BLUETOOTH_STILL_OFF)
+        }
+    }
+
+    fun reportBluetoothPermissionRefused() {
+        appendLog("Bluetooth was not turned on: the Bluetooth permission was refused.")
+        updatePrintStatus { if (it.isPrinting) it else PrintStatus(message = "Bluetooth permission needed") }
     }
 
     fun startScan() {
@@ -307,7 +324,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Cannot scan: Bluetooth is turned off.")
-            updatePrintStatus { if (it.isPrinting) it else PrintStatus(message = "Bluetooth is off") }
+            updatePrintStatus { if (it.isPrinting) it else PrintStatus(message = BLUETOOTH_OFF) }
             return
         }
         _uiState.update { it.copy(isScanning = true) }
@@ -2285,7 +2302,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Bluetooth is turned off.")
-            updatePrintStatus { PrintStatus(message = "Bluetooth is off") }
+            updatePrintStatus { PrintStatus(message = BLUETOOTH_OFF) }
             return false
         }
         return true
@@ -2337,6 +2354,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        const val BLUETOOTH_OFF = "Bluetooth is off"
+        const val BLUETOOTH_STILL_OFF = "Bluetooth is still off"
+        const val BLUETOOTH_NOW_ON = "Bluetooth is on"
+
+        /** True for every status message that turning Bluetooth on would fix, including a print that failed over it. */
+        fun isBluetoothOffMessage(message: String): Boolean =
+            message == BLUETOOTH_OFF || message == BLUETOOTH_STILL_OFF || message.endsWith("Bluetooth is turned off")
+
         /** Plain words for a failed icon import; the technical reason stays in the log. */
         const val ICON_IMPORT_FAILED_MESSAGE =
             "That icon could not be added. Try a different SVG or PNG file."

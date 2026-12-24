@@ -157,6 +157,7 @@ fun ThermalBannerApp(
     viewModel: MainViewModel,
     initialTab: Int = 0,
     onRequestBtPermissions: () -> Unit,
+    onTurnOnBluetooth: () -> Unit,
     onPickImage: () -> Unit,
     onPickPdf: () -> Unit,
     onPickLocalIcon: (IconPickerTarget) -> Unit,
@@ -418,7 +419,11 @@ fun ThermalBannerApp(
                         onCancel = { viewModel.cancelPrint() }
                     )
                 } else {
-                    StatusMessageBar(state.printStatus.message, onDismiss = viewModel::dismissStatusMessage)
+                    StatusMessageBar(
+                        state.printStatus.message,
+                        onTurnOnBluetooth = onTurnOnBluetooth,
+                        onDismiss = viewModel::dismissStatusMessage
+                    )
                 }
 
                 when (currentTab) {
@@ -479,6 +484,7 @@ fun ThermalBannerApp(
                             onOpenAppGuide = { showNavigationGuide = true },
                             onRefresh = { viewModel.refreshPermissionsAndDevices() },
                             onScan = { viewModel.startScan() },
+                            onTurnOnBluetooth = onTurnOnBluetooth,
                             onSelectSavedPrinter = viewModel::selectActivePrinter,
                             onAddPrinterTemplate = viewModel::addPrinterFromTemplate,
                             onDeleteSavedPrinter = viewModel::deleteSavedPrinter,
@@ -502,6 +508,7 @@ fun ThermalBannerApp(
                             showHelpHints = state.settings.showHelpHints,
                             onOpenAppGuide = { showNavigationGuide = true },
                             onScan = { viewModel.startScan() },
+                            onTurnOnBluetooth = onTurnOnBluetooth,
                             onRefresh = { viewModel.refreshPermissionsAndDevices() },
                             onSelectSavedPrinter = viewModel::selectActivePrinter,
                             onAddPrinterTemplate = viewModel::addPrinterFromTemplate,
@@ -567,12 +574,15 @@ private fun PermissionBanner(onRequest: () -> Unit) {
 }
 
 @Composable
-private fun StatusMessageBar(message: String, onDismiss: () -> Unit) {
+private fun StatusMessageBar(message: String, onTurnOnBluetooth: () -> Unit, onDismiss: () -> Unit) {
     val text = if (LocalEasyMode.current) EasyLabels.idleMessage(message) else message.takeIf { it != "Ready" }
     if (text == null) return
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+            if (MainViewModel.isBluetoothOffMessage(message)) {
+                TextButton(onClick = onTurnOnBluetooth) { Text("Turn on") }
+            }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Rounded.Close, contentDescription = "Hide this message")
             }
@@ -2216,6 +2226,7 @@ private fun PrinterTab(
     onOpenAppGuide: () -> Unit,
     onRefresh: () -> Unit,
     onScan: () -> Unit,
+    onTurnOnBluetooth: () -> Unit,
     onSelectSavedPrinter: (String) -> Unit,
     onAddPrinterTemplate: (DriverRegistry.PrinterTemplate) -> Unit,
     onDeleteSavedPrinter: (String) -> Unit,
@@ -2688,6 +2699,7 @@ private fun PrinterTab(
         Text("Bluetooth Devices (Tap to Add or Link)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         if (!state.isBluetoothEnabled) {
             Text("Bluetooth is off. Turn on Bluetooth or plug in USB-C OTG.", color = Color(0xFFB91C1C))
+            TurnOnBluetoothButton(state.printStatus.message, onTurnOnBluetooth)
         }
         if (state.devices.isEmpty()) {
             Text("No Bluetooth devices found. Pair your thermal printer in Android settings or tap Scan.", style = MaterialTheme.typography.bodyMedium)

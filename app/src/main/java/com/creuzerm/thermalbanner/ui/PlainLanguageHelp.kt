@@ -349,7 +349,7 @@ object PlainLanguageHelp {
         ),
         HelpTopicId.PRINTER_DISCOVERY to plain(
             "Find a printer",
-            "Turn the printer on, keep it close, and tap Look for printers. Then tap its name in the list.",
+            "Turn the printer on, keep it close, and tap Look for printers. Then tap its name in the list. If Bluetooth is off, tap Turn on Bluetooth first.",
             GlossaryTerm.BLE, GlossaryTerm.USB_OTG
         ),
         HelpTopicId.PRINTER_HARDWARE_STATUS to plain(
