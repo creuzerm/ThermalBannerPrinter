@@ -58,6 +58,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 ## Done
 
+- 2026-12-23 (`claude`): The manual release form no longer starts with `v2.0.0` in its tag box. A release started with that value by accident replaced the app file on the old v2.0.0 release. The box is now empty and has to be filled in. Typing an old tag still replaces that release's files.
 - 2026-12-23 (`claude`): Code and security review. Files from other apps are now opened only as `content://` links served by another app (`IncomingUriPolicy`), so another app cannot hand over a `file://` link into this app's private storage. The USB permission request wraps an explicit `Intent`; on Android 14 the old implicit mutable `PendingIntent` is refused by the system. Release workflow fails without signing secrets, runs lint, validates the tag, keeps passwords to the build step and attests build provenance (was T-6); both workflows use read-only tokens by default. Not tried on a real device or printer; verified by CI only.
 
 - 2026-12-23 (`claude`): Reviewed the PRD against v2.5.0, added statuses and acceptance criteria, created this list, and set up shared agent instructions.
