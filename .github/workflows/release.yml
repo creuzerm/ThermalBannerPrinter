@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and publish (e.g. v2.0.0)"
+        # No default on purpose: a pre-filled tag once republished an old release by accident.
+        description: "New release tag, like v2.7.1. Reusing an old tag replaces the files on that release."
         required: true
-        default: "v2.0.0"
 
 # Least privilege by default; the release job below asks only for what it needs.
 permissions:
