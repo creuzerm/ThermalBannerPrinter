@@ -42,16 +42,16 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
-| **T-20** | Update Android SDK, Gradle plugin, Kotlin, and libraries (AGP 8.5.2, Gradle 8.7, Kotlin 2.0.21, `compileSdk`/`targetSdk` 34, Compose BOM 2024.09, Robolectric 4.13 are all a year or more old). Do it alongside PrintImposer, ThermalBannerIcons and ezsign, which share the same setup. | NFR-4 | — |
+| **T-20** | Raise `targetSdk` above 34. `targetSdk` stays at 34, which sideloading allows, because raising it changes behaviour. 35 makes every screen draw edge to edge; 36 turns on predictive back and ignores fixed orientation and size limits on large screens. Android 17 (37) needs its own read of the behaviour changes. Robolectric pictures also need `sdk=` raised, which needs JDK 21 for 36 and up. Try printing, sharing and rotation on a phone. | NFR-4 | — |
 | **T-28** | Pin GitHub Actions to full commit SHAs (with the version in a comment). `.github/dependabot.yml` is in place and will keep the pins current. Needs network access to look up the SHAs, which the cloud agent environment did not have on 2026-12-24. | — | — |
-| **T-29** | Add `distributionSha256Sum` to `gradle/wrapper/gradle-wrapper.properties` (from the official Gradle checksum page) so a tampered Gradle download is refused. Do it with T-20 when Gradle is updated. | — | — |
 | **T-21** | Accessibility pass: TalkBack, touch targets, large fonts. | NFR-5 | — |
 | **T-22** | Test what is still uncovered: fake Bluetooth/USB transports, `ThermalPrintService` and its bridge, PDF rendering, icon import, memory, and emulator tests for setup and Share. Line coverage is about 62%; `ThermalBluetoothTransport` is about 5%. | Section 9 | — |
 | **T-23** | Split `ThermalBannerApp.kt` (3,100+ lines) by tab and `MainViewModel.kt` (2,300+) by responsibility. Claim this alone: it conflicts with most other work. | — | — |
 
 ## Done
 
-- 2026-12-24 (`claude`): Added `.github/dependabot.yml`: one grouped pull request a month for GitHub Actions, and up to two for Gradle (build tools, libraries). Gradle ones are paused (`open-pull-requests-limit: 0`) until the toolchain refresh merges; set the limit to 5 in that change.
+- 2026-12-24 (`claude`): Build tools and libraries updated (first part of T-20) and Gradle download checksum added (T-29): AGP 9.4.1, Gradle 9.8.1 (with checksum), Kotlin 2.5.0, `compileSdk` 37.2, Compose BOM 2026.12.00 and current AndroidX libraries. Same versions as the other three Android repos. Not tried on a phone; verified by CI only.
+- 2026-12-24 (`claude`): Added `.github/dependabot.yml`: one grouped pull request a month for GitHub Actions, and up to two for Gradle (build tools, libraries). The Gradle ones started with the build tools update.
 - 2026-12-24 (`claude`): Finished T-8, T-17, T-26 and T-30. Unsaved USB printers get the same default protocol in the app and in Android Print (`DriverRegistry.detectProtocolForUsb`); the print service used to assume the M832-style protocol for any unnamed USB printer, so an unnamed one from another vendor now gets ESC/POS there too. The help says cooldown pauses apply to banners only. A failed icon import now shows a plain message on the status bar. Files copied in from Share or Open with stop at 256 MB and stay at their original link instead. Not tried on a real device or printer; verified by CI only.
 
 - 2026-12-24 (`claude`): The "Bluetooth is off" message has a **Turn on** button, and the Printer tab a **Turn on Bluetooth** button (was T-18). Both show Android's own question; without the Bluetooth permission the app asks for that first. Saying no leaves the button up with a plain message. Turning it on never starts a print by itself. Checked with simulated answers from Android, **not on a real device**.
