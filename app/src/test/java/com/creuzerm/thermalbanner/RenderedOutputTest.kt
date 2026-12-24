@@ -111,7 +111,8 @@ class RenderedOutputTest {
             fun inkAt(startY: Int): Int {
                 val band = Bitmap.createBitmap(pocketWidth, 64, Bitmap.Config.ARGB_8888)
                 source.renderBand(startY, 64, band)
-                return darkCount(pixels(band))
+                // Leaves out the small seam ticks at both edges, so only letters count.
+                return pixels(band).withIndex().count { (i, p) -> i % pocketWidth in 24 until pocketWidth - 24 && Color.red(p) < 128 }
             }
             assertEquals("The first letter is cut off", 0, inkAt(0))
             assertEquals("The last letter is cut off", 0, inkAt(source.totalHeightDots - 64))
