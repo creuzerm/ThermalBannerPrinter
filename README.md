@@ -99,8 +99,8 @@ See [PRD.md](PRD.md) for product requirements and what is shipped or planned, [T
 ## Building from Source & TDD
 
 ### Prerequisites
-- **JDK 17 or 18**
-- **Android SDK** (`compileSdk = 34`, `buildToolsVersion = "34.0.0"`)
+- **JDK 17 or newer**
+- **Android SDK** (`compileSdk` 37.2, `buildToolsVersion = "36.0.0"`)
 - **Target Device:** Android 8.0+ (`minSdk = 26`, `targetSdk = 34`)
 
 ### 1. Configure `local.properties`

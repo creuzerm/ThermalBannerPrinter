@@ -293,7 +293,7 @@ interface IconAiBackend {
 ```
 
 #### A. On-Device LiteRT-LM Model Registry (No Weights Bundled in APK)
-Uses `com.google.ai.edge.litertlm:litertlm-android:0.16.1` (Kotlin `2.2.21`, Gradle `8.7` with `-Xmx4096m`, `compileSdk = 34`, `maxNumTokens = 2048`, 4-step GPU-vision → CPU-vision → GPU-text → CPU-text fallback ladder, and `thinkingConfig = ThinkingConfig(enableThinking = false)` for deterministic JSON output). Models are stored in `context.getExternalFilesDir("models")` via an in-app **Model Manager** (`ModelDownloadManager` with redirect-aware HTTP `Range` resume, `downloaded >= total` / `minExpectedBytes` integrity validation before finalizing `.part` files, and a local `.litertlm` file picker):
+Uses `com.google.ai.edge.litertlm:litertlm-android:0.16.1` (Kotlin `2.5.0`, Gradle `9.8.1` with `-Xmx4096m`, `compileSdk` 37.2, `maxNumTokens = 2048`, 4-step GPU-vision → CPU-vision → GPU-text → CPU-text fallback ladder, and `thinkingConfig = ThinkingConfig(enableThinking = false)` for deterministic JSON output). Models are stored in `context.getExternalFilesDir("models")` via an in-app **Model Manager** (`ModelDownloadManager` with redirect-aware HTTP `Range` resume, `downloaded >= total` / `minExpectedBytes` integrity validation before finalizing `.part` files, and a local `.litertlm` file picker):
 
 | Preset ID | Model / Source | Size | Modality | Target Hardware / Notes |
 | :--- | :--- | :---: | :--- | :--- |
