@@ -196,6 +196,8 @@ class MediaSizingAndBridgeTddTest {
         assertEquals("Each strip nearly uses up the distance", listOf(1, 2, 3), restsBefore(listOf(900, 900, 900, 900), every = 1000))
         assertEquals("Three short strips fit in one distance", listOf(3), restsBefore(listOf(300, 300, 300, 300), every = 1000))
         assertEquals("Long strips pause by themselves, then once more between", listOf(1), restsBefore(listOf(2500, 2500), every = 1000))
+        assertEquals("A strip as long as the distance is due a rest", listOf(1, 2), restsBefore(listOf(1000, 1000, 1000), every = 1000))
+        assertEquals("So is an exact multiple", listOf(1), restsBefore(listOf(3000, 200), every = 1000))
         assertEquals("One strip never waits before it starts", emptyList<Int>(), restsBefore(listOf(5000), every = 1000))
     }
 

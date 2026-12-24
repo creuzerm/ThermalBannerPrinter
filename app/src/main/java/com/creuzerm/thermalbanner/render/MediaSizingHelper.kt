@@ -63,10 +63,13 @@ fun restsBeforeNextStrip(linesSinceRest: Int, nextStripLines: Int, cooldownEvery
     cooldownEveryLines > 0 && linesSinceRest > 0 &&
         linesSinceRest + min(nextStripLines, cooldownEveryLines) > cooldownEveryLines
 
-/** Lines printed since the last cooldown pause once a strip of [stripLines] is done. */
+/**
+ * Lines printed since the last cooldown pause once a strip of [stripLines] is done. A strip that ends exactly on a
+ * pause skips it (nothing follows within that strip), so the whole distance still counts towards the next strip.
+ */
 fun linesSinceRestAfterStrip(linesSinceRest: Int, stripLines: Int, cooldownEveryLines: Int): Int = when {
     cooldownEveryLines <= 0 -> 0
-    stripLines >= cooldownEveryLines -> stripLines % cooldownEveryLines
+    stripLines >= cooldownEveryLines -> (stripLines % cooldownEveryLines).let { if (it == 0) cooldownEveryLines else it }
     else -> linesSinceRest + stripLines
 }
 
