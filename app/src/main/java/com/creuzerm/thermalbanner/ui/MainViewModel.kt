@@ -270,8 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     prefs.save(updatedSettings)
                 } else if (usbList.isNotEmpty()) {
                     val firstUsb = usbList.first()
-                    val family = DriverRegistry.detectProtocolForBluetoothName(firstUsb.name)
-                        ?: if (firstUsb.vendorId in setOf(0x0483, 0x0493)) ProtocolFamily.PHOMEMO_M832 else ProtocolFamily.ESC_POS_RASTER
+                    val family = DriverRegistry.detectProtocolForUsb(firstUsb.name, firstUsb.vendorId)
                     val created = SavedPrinterProfile(
                         name = firstUsb.name,
                         protocolFamily = family,
@@ -808,6 +807,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val msg = err.message ?: "Failed to load icon"
                 _uiState.update { it.copy(iconStatusMessage = msg) }
                 appendLog("Icon import error: $msg")
+                // Show the failure on the status bar every screen has; the detail stays in the log.
+                updatePrintStatus { if (it.isPrinting) it else it.copy(message = ICON_IMPORT_FAILED_MESSAGE) }
             }
         }
     }
@@ -2336,6 +2337,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        /** Plain words for a failed icon import; the technical reason stays in the log. */
+        const val ICON_IMPORT_FAILED_MESSAGE =
+            "That icon could not be added. Try a different SVG or PNG file."
+
         fun formatBytes(bytes: Long): String {
             return when {
                 bytes >= 1_048_576L -> String.format(Locale.US, "%.2f MB", bytes / 1_048_576.0)
