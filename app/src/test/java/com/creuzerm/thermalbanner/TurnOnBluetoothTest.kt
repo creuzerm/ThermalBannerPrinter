@@ -19,8 +19,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -72,29 +71,49 @@ class TurnOnBluetoothTest {
         }
     }
 
-    @Test
-    fun withoutThePermission_theAppAsksForThatFirst() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            tapTurnOnBluetooth()
-            scenario.onActivity { activity ->
-                assertNull("Android refuses the question without the permission", shadowOf(activity).nextStartedActivityForResult)
-                answerPermission(activity, PackageManager.PERMISSION_DENIED)
-                assertNull(shadowOf(activity).nextStartedActivityForResult)
-            }
-            compose.onNodeWithText("The app needs your OK to use Bluetooth", substring = true).assertExists()
+    /** Opens the app, takes the permission away again, and taps the button, so the permission question is up. */
+    private fun tapWithoutPermission(scenario: ActivityScenario<MainActivity>) {
+        shadowOf(app).denyPermissions(*bluetoothPermissions)
+        tapTurnOnBluetooth()
+        scenario.onActivity { activity ->
+            assertFalse(
+                "Android refuses the Bluetooth question without the permission",
+                BluetoothAdapter.ACTION_REQUEST_ENABLE in startedQuestions(activity)
+            )
+        }
+    }
 
-            compose.onNodeWithText("Turn on Bluetooth").performScrollTo().performClick()
-            compose.waitForIdle()
+    @Test
+    fun withoutThePermission_theAppAsksForThatFirst_thenCarriesOn() {
+        shadowOf(app).grantPermissions(*bluetoothPermissions)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            tapWithoutPermission(scenario)
             scenario.onActivity { activity ->
                 shadowOf(app).grantPermissions(*bluetoothPermissions)
                 answerPermission(activity, PackageManager.PERMISSION_GRANTED)
-                val question = shadowOf(activity).nextStartedActivityForResult
-                assertNotNull("The tap should carry on once the permission is given", question)
-                assertEquals(BluetoothAdapter.ACTION_REQUEST_ENABLE, question.intent.action)
+                assertEquals(listOf(BluetoothAdapter.ACTION_REQUEST_ENABLE), startedQuestions(activity))
             }
         }
     }
 
+    @Test
+    fun refusingThePermission_isExplainedAndStopsThere() {
+        shadowOf(app).grantPermissions(*bluetoothPermissions)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            tapWithoutPermission(scenario)
+            scenario.onActivity { activity ->
+                answerPermission(activity, PackageManager.PERMISSION_DENIED)
+                assertEquals(emptyList<String>(), startedQuestions(activity))
+            }
+            compose.onNodeWithText("The app needs your OK to use Bluetooth", substring = true).assertExists()
+        }
+    }
+
+    /** Takes every question the activity has put up since the last look. */
+    private fun startedQuestions(activity: MainActivity): List<String?> =
+        generateSequence { shadowOf(activity).nextStartedActivityForResult }.map { it.intent.action }.toList()
+
+    @Suppress("DEPRECATION") // The Activity Result API still receives permission answers through this method.
     private fun answerPermission(activity: MainActivity, answer: Int) {
         val request = shadowOf(activity).lastRequestedPermission
         activity.onRequestPermissionsResult(
