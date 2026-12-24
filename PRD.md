@@ -1,14 +1,18 @@
 # Product Requirements Document (PRD) — Thermal Banner Printer
 
-**Baseline:** v2.5.0 plus the unreleased Easy Mode work, reviewed 2026-12-23 against the code. Outstanding work lives in [TODO.md](TODO.md); hardware, protocol, and transport details live in the [Driver Specs Index](docs/README.md).
+**Baseline:** `main` after v2.6.2 (commit `9abd096`), reviewed 2026-12-24 against the code. Outstanding work lives in [TODO.md](TODO.md); hardware, protocol, and transport details live in the [Driver Specs Index](docs/README.md).
 
 **How to read this document.** Every requirement has a stable ID and a status. IDs are never reused or renumbered.
 
 | Status | Meaning |
 | :--- | :--- |
-| **Shipped** | In the code on `main`. Not a claim that it was tested on every printer; see [Hardware Verification](#7-hardware-verification). |
+| **Shipped** | In the code on `main`, with no known gap against its acceptance criteria. It does not say how it was checked: see [Appendix A](#appendix-a-acceptance-and-evidence) for tests and [Hardware Verification](#7-hardware-verification) for real printers. |
 | **Partial** | Works, but part of the requirement is missing or wrong. The gap is stated and linked to a `TODO.md` item. |
 | **Planned** | Wanted, not built. Must not be described as existing in the README, help text, or release notes. |
+
+**Keeping it true.** Change this document in the same pull request as the behaviour: add or edit the requirement, set its status, and update its line in Appendix A. A feature with no requirement here is not finished.
+
+**Contents:** [1 Overview](#1-overview) · [2 User Experience](#2-user-experience) · [3 Printing From Other Apps](#3-printing-from-other-apps-primary) · [4 In-App Tools](#4-in-app-tools-secondary) · [5 Engine](#5-printing-engine--connections) · [6 Failures](#6-behaviour-when-things-go-wrong) · [7 Hardware](#7-hardware-verification) · [8 Non-Functional](#8-non-functional-requirements) · [9 Quality Gates](#9-quality-gates) · [10 Decisions](#10-decisions) · [11 Priorities](#11-priorities) · [12 Risks](#12-risks--dependencies) · [Appendix A](#appendix-a-acceptance-and-evidence)
 
 ---
 
@@ -32,12 +36,29 @@ Manufacturer apps fail at this: they lock users inside a single-vendor app, forc
 - Support several printers of different brands from one app.
 - Stay fully offline.
 
+**How we will know.** The app has no telemetry, so these are checked by hand before a minor or major release. Targets are proposed (D-9).
+
+| Measure | Target |
+| :--- | :--- |
+| Fresh install to first test print, by someone new to the app | Under 2 minutes |
+| Print a photo from Google Photos | Whole image on paper, no strips, no settings changed |
+| Longest banner a printer supports | Finishes with the screen off and no missing lines |
+| Update from the previous release | Saved printers and settings still there |
+
+**Main journeys**
+1. *First print:* install, allow Bluetooth, find the printer, do a test print (UX-2, UX-3, UX-6).
+2. *Print from another app:* choose the printer in Android's Print dialog, check the preview, tap **Print** (PRINT-1 to PRINT-4, PRINT-8).
+3. *Make a banner:* type words, choose a look, print one or more strips (BAN-1, BAN-4, BAN-7).
+4. *Shipping label:* share a carrier PDF, crop to the label, print with sharp barcodes (PRINT-6, LAB-3).
+5. *Print it again:* tap a recent job and get the same result (HIST-1, HIST-2).
+
 ### 1.4 Non-Goals
 - Inkjet, laser, or color printing.
 - Cloud printing, accounts, analytics, or telemetry.
 - Network (Wi-Fi/Ethernet) printers, which would require the `INTERNET` permission.
 - Google Play distribution (see decision D-6).
 - iOS or desktop versions.
+- Sharing several files at once. One file or one piece of text per share.
 
 ### 1.5 Supported Media
 1. **Continuous rolls** up to `8.5"`, `A4`, `110 mm`, `80 mm`, `57 mm`, and `53 mm`.
@@ -63,19 +84,15 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | :--- | :--- | :--- |
 | **UX-1** | **Easy / Advanced Mode.** A persisted toggle, defaulting to Easy, that hides wire and transport settings. | **Shipped**. Four tabs in Easy Mode; Advanced adds **Driver**. Switch from the top-bar `?` menu. |
 | **UX-2** | **Guided setup.** A checklist for permissions (in plain language), enabling the print driver with a live on/off indicator, and adding a printer. | **Partial** (T-11). Permission prompt and a link to Android print settings exist; the checklist and live indicator do not. |
-| **UX-3** | **Add printers** by Bluetooth/BLE scan, USB, or vendor-neutral Quick-Add templates, with defaults applied from the detected protocol family. | **Shipped** |
+| **UX-3** | **Add printers** by Bluetooth/BLE scan, USB, or vendor-neutral Quick-Add templates, with defaults applied from the detected protocol family. Only real printers are marked as likely printers. | **Partial** (T-32). Adding works, but the name match is loose: any Bluetooth name containing `CORE`, `CAT`, `STAR`, or `POS` counts, and so does any USB device using a common chip maker's ID. |
 | **UX-4** | **Save several printers and switch** between them from the top bar on any tab. | **Shipped** |
 | **UX-5** | **Remove a printer** with a confirmation prompt, reassigning the active printer. | **Shipped** |
 | **UX-6** | **Test print:** 1.2" banner strip, label, and fan-fold calibration prints. | **Shipped** in the Printer tab; not yet offered during setup (T-11). |
 | **UX-7** | **Uncluttered tabs.** Print always visible, less-used options folded away, no duplicate controls, two columns on wide screens. | **Shipped** |
-
-**Acceptance: UX-7.** On a phone and a tablet, **Print** is visible on Banner, Pictures, and Labels without scrolling. No control appears twice on a screen. The highlighted size is always the size that prints.
-
-**Acceptance: UX-1.** On a fresh install no hex codes, UUIDs, byte timings, or bit order are visible; switching to Advanced reveals them; the choice survives restart; switching modes never changes saved printer values. Existing users keep their saved settings.
-
-**Acceptance: UX-2.** Each step shows done or not done and updates on return from Android settings. The checklist can be skipped and reopened. A printer can be tested from the last step.
-
-**Acceptance: UX-5.** Cancel leaves the printer untouched. Confirm removes it from the app and from Android's print dialog on the next discovery.
+| **UX-8** | **Automatic first printer.** When no printer is saved, save the first likely Bluetooth or USB printer without asking. | **Partial** (T-32). Works, but can save a device that is not a printer. Whether to ask first is open (D-10). |
+| **UX-9** | **Nicknames.** Rename a printer; the new name shows in the app and in Android's Print dialog. | **Shipped** |
+| **UX-10** | **USB printers survive replugging.** A saved USB printer is found again by its vendor and product ID, and Android's USB permission is requested when needed. | **Shipped**. Two identical USB printers cannot be told apart. |
+| **UX-11** | **Diagnostic log.** The last 120 events, with a clear button, for support requests. | **Shipped** (Advanced Mode). |
 
 ### 2.3 Contextual Help
 
@@ -104,7 +121,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **DPI & Printhead Width** | `72–600 DPI`, `64–4096 px`; for example `203 / 384` (57–58 mm), `203 / 576` (80 mm), `300 / 2352` (8.5"). |
 | **Bit Order** | Use `LSB First` if 8-pixel columns look mirrored or scrambled. |
 | **Transport Mode** | `Auto` tries Classic SPP, then BLE; `USB_OTG` is chosen explicitly. |
-| **BLE Characteristic Hint** | Leave blank for defaults; enter a prefix if the printer connects but receives nothing. |
+| **BLE Characteristic Hint** | Leave blank for defaults; enter a prefix if the printer connects but receives nothing. **No control exists yet** (T-35): the value is stored per printer but no screen sets it. |
 | **Block Mode & Pacing** | Use `Chunked 255` and more delay if long prints drop lines or stall. |
 | **Drain Hold** | `0–180 s` floor, auto-scaled to `600 s`; early exit, **Finish Now**, and **Keep Bluetooth Connected** (`1–15 min`). |
 | **Auto-Cut & Sensor Mode** | Gap, black mark, and continuous media; partial, full, and feed-and-cut. |
@@ -121,13 +138,11 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. | **Shipped** |
 | **PRINT-3** | Stage the PDF safely, then open the app, with a tap-to-open notification when Android blocks the launch. | **Shipped** |
 | **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the Pictures tab with the job loaded. |
-| **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3). See 6.2. |
+| **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3, T-31). See 6.2. |
 | **PRINT-6** | Accept `image/*`, `application/pdf`, and `text/plain` from the Share sheet uncropped, plus PDFs via **Open with**. Only `content://` links served by other apps are opened. Shared text opens in the remembered Banner or Note / Scroll mode. | **Shipped** |
 | **PRINT-7** | Keep staged and shared files in the bounded `PrintMediaCache` (12 files / 64 MB) for repeat prints and tweaks. | **Shipped** |
-
-**Acceptance: PRINT-1–3.** From Chrome, Gmail, and Google Photos: the saved printer is listed, the image or page arrives whole, and the job is reachable by notification if the app does not open itself.
-
-**Acceptance: PRINT-5.** With job A printing and job B queued, A's progress never appears on B, A is not cancelled by B, and cancelling either from Android's print queue stops only that job.
+| **PRINT-8** | **Waiting-job card.** A job from Android's Print dialog shows its name, printer, and copies on the Pictures tab, and can be refused there, which also ends it in Android. | **Shipped** |
+| **PRINT-9** | **Size limit.** Copies at most 256 MB of a shared file into the app; a bigger file is read from its original link instead of filling storage. | **Shipped** |
 
 ---
 
@@ -142,7 +157,8 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **BAN-3** | Image and PDF banners with auto-rotation, seamless multi-page stitching, scaling (`25–150%`), and length `0.25–32 ft`. | **Shipped** |
 | **BAN-4** | **Mega-Banner tiling** up to `4×` strips for text, images, and PDFs. | **Partial** (T-14). Text stops at `3×`; images and PDFs reach `4×`. |
 | **BAN-5** | **Optional cut marks** and registration ticks, with a toggle, for all Mega-Banners. | **Partial** (T-15). Text strips always get small seam ticks every 6"; images and PDFs get none; no toggle. |
-| **BAN-6** | Smart icon slots (left/right bookends with mirror, label badge) and freeform stickers on text, label, image, and PDF output, accepting sanitized SVG and PNG. | **Shipped** |
+| **BAN-6** | Smart icon slots (left/right bookends with mirror, label badge) and freeform stickers on text banners, notes, labels, and image and PDF banners, accepting sanitized SVG and PNG. Notes use the bookends as top and bottom icons. | **Shipped**. Pictures and PDFs printed as sheets or labels do not take stickers. |
+| **BAN-7** | **Print one strip** of a Mega-Banner, for example to replace a damaged one, or all strips in order. | **Shipped** |
 
 ### 4.2 Sheets & Labels
 
@@ -152,16 +168,21 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **LAB-2** | Built-in label sizes plus saved custom presets (size, sensor, alignment, offset, darkness). | **Shipped** |
 | **LAB-3** | Crop presets (`Auto Smart`, full, halves, `Manual Box`), 90° rotation, `Crisp Barcode Mode`, alignment, and `±15 mm` nudge. | **Shipped** |
 | **LAB-4** | **Quick Label Maker** at native printer DPI: QR, Wi-Fi QR, Code-128, Storage Bin, Address. | **Shipped** |
+| **LAB-5** | **Copies:** `1–50` of any picture, PDF, or label. Multi-strip banners print a full set before starting the next. | **Shipped**. Text banners and notes have no copies control. |
+| **LAB-6** | **Fit Inside or Fill & Crop** for sheets and labels, with content scale `25–150%`. | **Shipped** |
 
 ### 4.3 Preview, Icons & History
 
 | ID | Requirement | Status |
 | :--- | :--- | :--- |
 | **TONE-1** | Live 1-bit preview (`Floyd-Steinberg`, `Atkinson`, `Threshold`) with Auto Contrast, Remove Background (`0–50%`), Brightness (`-80..+80`), Contrast (`0.5–2.5×`), Threshold (`40..220`), Invert, and Mirror. | **Shipped** |
+| **TONE-2** | **Page preview:** step through the pages of a multi-page PDF before printing sheets or labels. | **Shipped** |
 | **ICON-1** | Local SVG/PNG picker and external icon plugins with Obtainium install links. Core never fetches from the network. See the [Icon Plugin Spec](docs/plugins/ICON_PLUGIN_SPEC.md). | **Shipped** |
-| **ICON-2** | Pass plugins only privacy-filtered context: never Wi-Fi passwords, personal addresses, or camera filenames. | **Shipped** |
-| **HIST-1** | Keep the last 10 jobs locally for one-tap reprinting. | **Shipped** |
-| **HIST-2** | A reprint reproduces the original output, including crop, tiling, tone, length, and icons. | **Partial** (T-4). Images/PDFs restore only file, media mode, profile, and copies; text and labels lose icons. |
+| **ICON-2** | Pass plugins only privacy-filtered context: never Wi-Fi passwords, personal addresses, or camera filenames. | **Partial** (T-34). Label Wi-Fi and address fields and camera filenames are held back. Banner and note text is passed as typed, up to 500 characters, when the user browses a plugin's icons, so an address or password typed there is not filtered. |
+| **ICON-3** | **Icon looks:** solid, outline, or white-on-black, with size and flip; stickers also move and turn. | **Shipped** |
+| **ICON-4** | **Import limits:** icons up to 4 MB, SVGs up to 512 KB, stripped of scripts and remote links. A failure is explained in plain words. | **Shipped** |
+| **HIST-1** | Keep the last 10 jobs locally for one-tap reprinting. | **Partial** (T-19). Also lists prints that never started. |
+| **HIST-2** | A reprint reproduces the original output, including crop, tiling, tone, length, and icons. | **Partial** (T-4). Images/PDFs restore only file, media mode, profile, and copies. Crop, strips, tone, length, and custom label size come from whatever is on screen at that moment, so a reprint can come out in the wrong size. Text and labels lose icons, and text loses its mirror and invert settings. |
 | **HIST-3** | A reprint whose source file is gone explains that and offers to choose the file again. | **Planned** (T-4) |
 
 ---
@@ -181,6 +202,10 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 | **ENG-7** | Hardware status on request: battery, paper, cover, heat, and raw hex where supported. | **Shipped** |
 | **ENG-8** | Check status **before** a print and warn on paper-out, cover-open, or overheat, without blocking printers that do not reply. | **Planned** (T-16) |
 | **ENG-9** | Optional cooldown pauses. | **Shipped** for banners. Sheets and labels print without pauses, and the help says so. |
+| **ENG-10** | **Feed paper** on request, without printing. | **Shipped** |
+| **ENG-11** | **Cutter and tear-off:** no cut, partial, full, or feed-and-cut where the printer has a cutter, plus an adjustable feed after banners and labels. | **Shipped**; no cutter tested on real hardware |
+| **ENG-12** | **Per-printer print settings:** darkness, dither, roll width, sensor, alignment, block mode, and pacing are saved with each printer. | **Shipped** |
+| **ENG-13** | **Kept-open connections are visible** and can be ended with **Disconnect**. | **Shipped** |
 
 ---
 
@@ -201,7 +226,9 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 1. A second system print job cancels the first job's Android record, and then receives the first job's progress updates.
 2. Cancelling from Android's print queue clears the staged job but does not stop a print already streaming.
 
-Both are tracked in T-3.
+3. With a system job waiting, printing a *different* picture or PDF marks the waiting job as printed, because the print is linked to whatever job is waiting and not to the file being printed.
+
+The first two are tracked in T-3, the third in T-31.
 
 ---
 
@@ -211,8 +238,8 @@ Both are tracked in T-3.
 
 | Printer | Bluetooth | USB-C OTG | Notes |
 | :--- | :--- | :--- | :--- |
-| **Phomemo** (model not recorded) | **Works** (owner, 2026-12-23) | Not reported | Exact model and link type (Classic or BLE) to be recorded (T-1) |
-| **Core Innovations** (model not recorded) | **Works** (owner, 2026-12-23) | Not applicable per device spec | Exact model/revision and link type to be recorded (T-1) |
+| **Phomemo** (one model, exact number unconfirmed) | **Works** (owner, 2026-12-23) | Not reported | The owner recalls it as about "835M" (2026-12-24). Read the number from the printer's label, and record the link type, Classic or BLE (T-1) |
+| **Core Innovations** (a couple of models) | **Works** (owner, 2026-12-23) | Not applicable per device spec | Which models or revisions, and the link type of each, to be recorded (T-1) |
 | Generic ESC/POS 58 mm, 80 mm, 4" | Not reported | Not reported | Implemented from the protocol spec |
 | MX / GB / GT pocket BLE | Not reported | Not applicable per device spec | Implemented from the protocol spec |
 
@@ -232,6 +259,9 @@ The owner also reports that Android integration works well on their Android tabl
 | **NFR-6** | **Language:** English only for now. UI strings are in code, not string resources. | **Shipped** |
 | **NFR-7** | **Neutral branding:** no vendor names in templates, protocol labels, or help. | **Shipped**; enforced by tests |
 | **NFR-8** | **Updates:** releases share one signing key and upgrade in place, keeping saved printers. A release without signing secrets must fail. | **Shipped**. The release workflow fails if the signing secrets are missing. |
+| **NFR-9** | **Nothing lost when Android closes the app:** unfinished text, the chosen picture, and a waiting Android job survive the app being closed in the background. | **Planned** (T-37). All three are held only in memory. A running print is protected by ENG-4. |
+| **NFR-10** | **Saved data is resilient:** one unreadable entry never costs the user the rest. | **Partial** (T-33). Damaged settings fall back without crashing, but one bad saved printer or custom size empties that whole list. |
+| **NFR-11** | **Published releases never change:** the release workflow refuses a version that already exists. | **Planned** (T-38). Today a reused tag replaces that release's files, which happened once to v2.0.0. |
 
 ### Data Retention
 
@@ -240,7 +270,10 @@ The owner also reports that Android integration works well on their Android tabl
 | Printer profiles, settings, custom presets | App-private preferences | Removed by the user or app uninstalled |
 | Print history | App-private preferences | Last 10 jobs, or cleared by the user |
 | Staged and shared files | App cache | Pruned at 12 files / 64 MB, or cache cleared |
+| Imported icons | App-private files | App data cleared or app uninstalled; never pruned |
 | Diagnostic log | Memory, last 120 lines | App closes |
+
+Android's own backup includes everything app-private here except print history and the cache.
 
 ---
 
@@ -251,7 +284,7 @@ The owner also reports that Android integration works well on their Android tabl
 - **Tier 3: planned (T-22).** Emulator tests for setup, add/switch/remove, and Share.
 - **Hardware check.** Before a release that changes protocols, transports, or rendering, print on at least one affected real printer, or state in the release notes that this was not done.
 
-A requirement becomes **Shipped** only when its acceptance criteria are met, tests cover the testable parts, and help text and docs match.
+**Definition of done** for new work: acceptance criteria met, tests for the parts that can be tested, help text and docs matching, and this document updated. Older **Shipped** requirements that lack tests are marked "none" in Appendix A and tracked in T-22.
 
 ---
 
@@ -269,3 +302,110 @@ A requirement becomes **Shipped** only when its acceptance criteria are met, tes
 | **D-6** | Distribute through GitHub Releases and Obtainium only. | Proposed |
 | **D-7** | Do not store Wi-Fi passwords in history; ask again on reprint. | Confirmed 2026-12-23 |
 | **D-8** | Version numbers follow the release rules in `AGENTS.md`: group changes, fixes raise the last number, and only the owner starts a release. | Proposed |
+| **D-9** | Use the hand-checked success measures in section 1.3 and the priorities in section 11. | Proposed |
+| **D-10** | Ask before saving the first printer found, instead of saving it silently (UX-8). | Proposed |
+
+---
+
+## 11. Priorities
+
+Proposed order for everything not yet Shipped (D-9). **Must** means it can print the wrong thing, lose data, or expose something private.
+
+| Priority | Requirements | Why |
+| :--- | :--- | :--- |
+| **Must** | PRINT-5, HIST-2, ICON-2, UX-3, UX-8, NFR-10, NFR-11 | Wrong results, lost printers, privacy, or altered releases |
+| **Should** | UX-2, PRINT-4, HIST-1, HIST-3, ENG-6, NFR-5, NFR-9, Bluetooth-off button (6.1) | The main journeys work, but with avoidable confusion |
+| **Could** | BAN-4, BAN-5, ENG-8, BLE hint control (2.3) | Useful additions with a workaround today |
+
+---
+
+## 12. Risks & Dependencies
+
+| Risk or dependency | Effect | Response |
+| :--- | :--- | :--- |
+| Google's developer verification for sideloaded apps, rolling out from 2026 | Installs or updates could be blocked on certified devices | Follow Google's guidance; revisit D-6 |
+| Loss of the signing key | No existing install could ever be updated | Keep an offline backup outside the repository |
+| Printers that never confirm or report status | Completion and faults cannot be known for certain | Calculated wait (ENG-3); never claim more than was sent |
+| Protocols worked out from observation, not vendor documents | A new model may print blank or garbled | Per-printer overrides (ENG-1), specs in `docs/`, support template |
+| Few real printers available to test | Many claims rest on simulated tests | Section 7 records what was really printed |
+| Android changes to printing, background work, or Bluetooth | Primary path could break after a system update | Staged toolchain updates (T-20) and a device check |
+| Several AI agents changing the code at once | Undocumented features and conflicting edits | `TODO.md` claims, this document updated in each pull request, protected `main` (T-39) |
+
+---
+
+## Appendix A: Acceptance and Evidence
+
+"Checked by" names the automated test class; "none" means the claim rests on reading the code. A test here never means it was tried on a real printer.
+
+| ID | Done when | Checked by |
+| :--- | :--- | :--- |
+| **UX-1** | Fresh install shows no hex codes, UUIDs, byte timings, or bit order. Advanced shows them. The choice survives restart and never changes a saved printer. | `EasyModeUiTest`, `PrinterPrefsPersistenceTest` |
+| **UX-2** | Each step shows done or not done, updates on return from Android settings, can be skipped and reopened, and ends with a test print. | Not built |
+| **UX-3** | A scanned, plugged-in, or template printer is saved with matching defaults. Headphones and other devices are not marked as printers. | `MainViewModelTest`, `MultiPrinterDriverTest`, `ReviewFollowUpsTest`; false matches not tested |
+| **UX-4** | Switching from the top bar changes the printer used on every tab. | none |
+| **UX-5** | Cancel changes nothing. Confirm removes the printer here and from the Print dialog on next discovery, and picks another active printer. | `EasyModeUiTest`, `MainViewModelTest` |
+| **UX-6** | A test strip draws at every supported width. Label and fan-fold tests are offered in Advanced Mode. | `PictureAndIconOutputTest` |
+| **UX-7** | **Print** is visible on Banner, Pictures, and Labels without scrolling, on phone and tablet. No control appears twice. The highlighted size is the size that prints. | `EasyModeUiTest`, `MultiPrinterDriverTest` |
+| **UX-8** | With no saved printers, a paired or plugged-in printer is ready to use; a device that is not a printer is never saved. | none |
+| **UX-9** | A new name shows in the top bar and the Print dialog, and survives restart. | none |
+| **UX-10** | Unplug and replug: the saved printer still prints, asking for permission only if Android needs it. | none |
+| **UX-11** | A failed print leaves a readable reason in the log. **Clear** empties it. | none |
+| **HELP-1** | Every help topic has plain and detailed copy with no brand names. | `FeatureHelpCatalogTddTest`, `EasyModeAndPlainHelpTddTest` |
+| **HELP-2** | The guide covers system Print and all five tabs. | `FeatureHelpCatalogTddTest` |
+| **HELP-3** | Turning tips off hides them and survives restart. | `PrinterPrefsPersistenceTest` |
+| **HELP-4** | Every listed word is taught beside a control. Copy stays near an 8th-grade level. | `EasyModeAndPlainHelpTddTest`, `EasyModeUiTest` |
+| **PRINT-1** | Every saved printer is listed in Chrome, Gmail, and Google Photos with its own sizes. | `CiReliabilityAndPrintServiceTddTest` (sizes and IDs only) |
+| **PRINT-2** | Letter is the only default size, and a Google Photos picture arrives whole. | `CiReliabilityAndPrintServiceTddTest` |
+| **PRINT-3** | The job opens in the app, or can be reached from the notification if Android blocks the launch. | none |
+| **PRINT-4** | Only the listed controls show for a job from another app. | Not built |
+| **PRINT-5** | With A printing and B queued: A's progress never shows on B, B does not cancel A, cancelling either stops only that one, and printing another file never completes a waiting job. | none |
+| **PRINT-6** | Shared text, pictures, and PDFs open on the right tab. `file://` links and links to this app's own storage are refused with a message. | `ShareIntoAppTest`, `IncomingUriPolicyTest`, `MainViewModelTest` |
+| **PRINT-7** | A second print of a staged file works. Old files are removed at the limits, never the one in use. | `CiReliabilityAndPrintServiceTddTest` |
+| **PRINT-8** | Refusing a waiting job removes the card and ends the job in Android. | none |
+| **PRINT-9** | Copying stops at the limit and leaves no partial file. | `ReviewFollowUpsTest` |
+| **BAN-1** | Text looks the same at any band size, and a fixed length is honoured. | `RenderedOutputTest`, `MediaSizingAndBridgeTddTest` |
+| **BAN-2** | Long lines wrap inside the roll, and bullets keep their indent. | `TextNoteModeTddTest`, `RenderedOutputTest` |
+| **BAN-3** | Wide pictures turn along the roll. Length and scale stay in range. | `PictureAndIconOutputTest`, `MediaSizingAndBridgeTddTest` |
+| **BAN-4** | Strips join into one image with nothing missing or repeated. | `PictureAndIconOutputTest`, `MediaSizingAndBridgeTddTest` |
+| **BAN-5** | Marks appear on every kind of Mega-Banner when on, and on none when off. | Not built as specified |
+| **BAN-6** | Icons draw from SVG and PNG and stay inside the printable area. | `PictureAndIconOutputTest`, `IconPluginAndLayoutTddTest` |
+| **BAN-7** | Choosing strip 2 prints only strip 2. | `MediaSizingAndBridgeTddTest` |
+| **LAB-1** | Each PDF page prints on its own sheet, in the chosen range and order. | `M832ProtocolTest` (range and framing); PDF rendering none |
+| **LAB-2** | A custom size is saved, offered in the app and the Print dialog, and can be deleted. Created in Advanced Mode. | `MainViewModelTest`, `M832ProtocolTest` |
+| **LAB-3** | Only the chosen area prints. Barcodes print as pure black and white. | `PictureAndIconOutputTest`, `M832ProtocolTest` |
+| **LAB-4** | Printed codes scan, and every template draws on every size. | `RenderedOutputTest` |
+| **LAB-5** | Three copies of two strips print 1, 2, 1, 2, 1, 2. | `MediaSizingAndBridgeTddTest` |
+| **LAB-6** | Fit shows everything; Fill leaves no gap; scale is applied to both. | `MediaSizingAndBridgeTddTest` |
+| **TONE-1** | The preview is pure black and white and changes with each control. Auto Contrast twice equals once. | `ImageToneAndContrastTddTest`, `PictureAndIconOutputTest` |
+| **TONE-2** | Arrows stop at the first and last page and respect the page range. | none |
+| **ICON-1** | Installed plugins are found. The install link contains no personal data. | `IconPluginAndLayoutTddTest` (link only) |
+| **ICON-2** | Wi-Fi and address fields never reach a plugin. Banner and note text goes only when the user chose to send it. | `IconContextSeedingTddTest` (labels and filenames only) |
+| **ICON-3** | Each look prints differently and correctly. | `PictureAndIconOutputTest` |
+| **ICON-4** | Oversized or unsafe SVGs are refused or cleaned, and a failed import says so plainly. | `IconPluginAndLayoutTddTest`, `MainViewModelTest` |
+| **HIST-1** | The newest 10 jobs that really started survive restart and can be cleared. | `PrinterPrefsPersistenceTest`, `MainViewModelTest` |
+| **HIST-2** | A reprint matches the original whatever is on screen at the time. | none |
+| **HIST-3** | A missing file is explained, with a button to choose it again; no paper is fed. | Not built |
+| **ENG-1** | Each family sends exact, documented bytes and the size it estimated. | `M832ProtocolTest`, `MultiPrinterDriverTest`, `TransportAndProfileTddTest` |
+| **ENG-2** | The same job prints over each link the printer supports. `Auto` falls back from Classic to BLE. | `PrintSurvivesClosingAppTest` (Classic only) |
+| **ENG-3** | Printing pauses and resumes when asked, never waits more than 15 s for a resume, and ends early when the printer confirms. | `BluetoothDrainAndFlowControlTddTest` |
+| **ENG-4** | A print finishes after the app is closed, and reopening shows it. | `PrintSurvivesClosingAppTest`, `PrintForegroundServiceTest` |
+| **ENG-5** | The notification updates, **Cancel** stops the print, and it always goes away at the end. | `PrintForegroundServiceTest`, `PrintSurvivesClosingAppTest` |
+| **ENG-6** | A second job is listed as waiting and starts by itself. | Not built |
+| **ENG-7** | Shows only what the printer reported; silence is not shown as "OK". | `EasyModeAndPlainHelpTddTest`, `M832ProtocolTest`, `MultiPrinterDriverTest` |
+| **ENG-8** | Paper out or cover open warns before printing. A silent printer still prints. | Not built |
+| **ENG-9** | A banner pauses at the chosen distance and carries on without a gap. | `M832ProtocolTest` |
+| **ENG-10** | Paper moves and nothing is printed. | `PrintSurvivesClosingAppTest`, `CiReliabilityAndPrintServiceTddTest` |
+| **ENG-11** | Each cut mode sends its documented command. | `MultiPrinterDriverTest`, `TransportAndProfileTddTest` |
+| **ENG-12** | Changing one printer's settings leaves the others alone and survives restart. | `PrinterPrefsPersistenceTest`, `MultiPrinterDriverTest` |
+| **ENG-13** | An open link is listed, ends on **Disconnect**, and ends by itself when idle. | none |
+| **NFR-1** | A 32 ft banner prints with band bitmaps under 4 MB. | none |
+| **NFR-2** | The built APK has no `INTERNET` permission. | `AppManifestContractTest`, CI and release APK checks |
+| **NFR-3** | No password is stored in history, old ones are erased, and history is in no backup. | `WifiPasswordPrivacyTest` |
+| **NFR-4** | Installs on Android 8.0 and later and asks only for the permissions it needs. | none |
+| **NFR-5** | Setup, a banner, and a label can be completed with TalkBack and at 200% font size. | Not audited |
+| **NFR-6** | All text is English. | Not applicable |
+| **NFR-7** | No brand names in templates, protocol labels, or help. | `TransportAndProfileTddTest`, `FeatureHelpCatalogTddTest` |
+| **NFR-8** | Updating in place keeps saved printers. Missing signing secrets fail the release. | `PrinterPrefsPersistenceTest`, release workflow |
+| **NFR-9** | Close the app from the background and reopen: text, picture, and waiting job are still there. | Not built |
+| **NFR-10** | One damaged entry is dropped and every other printer and size remains. | `PrinterPrefsPersistenceTest` (no crash only) |
+| **NFR-11** | Releasing an existing version fails and leaves its files alone. | Not built |
