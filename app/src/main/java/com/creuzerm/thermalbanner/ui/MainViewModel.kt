@@ -805,13 +805,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 appendLog("Loaded icon '${cachedRef.displayName}' (${cachedRef.sourceLibrary}) for $target")
             }.onFailure { err ->
                 val msg = err.message ?: "Failed to load icon"
-                // Show the failure on the status bar every screen has; the detail goes to the log.
-                _uiState.update { state ->
-                    val status = if (state.printStatus.isPrinting) state.printStatus
-                    else state.printStatus.copy(message = ICON_IMPORT_FAILED_MESSAGE)
-                    state.copy(iconStatusMessage = msg, printStatus = status)
-                }
+                _uiState.update { it.copy(iconStatusMessage = msg) }
                 appendLog("Icon import error: $msg")
+                // Show the failure on the status bar every screen has; the detail stays in the log.
+                updatePrintStatus { if (it.isPrinting) it else it.copy(message = ICON_IMPORT_FAILED_MESSAGE) }
             }
         }
     }
