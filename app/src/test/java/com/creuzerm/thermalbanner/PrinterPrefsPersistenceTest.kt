@@ -15,6 +15,7 @@ import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.TextPrintMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +59,7 @@ class PrinterPrefsPersistenceTest {
             cropMode = CropPreset.TOP_HALF,
             crispBarcodeMode = false,
             sharedTextDefaultMode = TextPrintMode.NOTE,
+            systemPrintLengthMode = SystemPrintLengthMode.PICKED_LENGTH,
             showHelpHints = false,
             advancedMode = true,
             customPresets = listOf(

@@ -378,6 +378,11 @@ object PlainLanguageHelp {
             "Turn this on once, and you can use Print in Chrome, Gmail, Photos, and other apps to send things to your printers.",
             GlossaryTerm.PRINT_DRIVER
         ),
+        HelpTopicId.DRIVER_SYSTEM_PRINT_LENGTH to plain(
+            "Banner length from other apps",
+            "Other apps let you pick a banner length when you print. Keep the page's shape and it never looks stretched. Or use the length you picked, and it will fit that space.",
+            GlossaryTerm.PRINT_DRIVER, GlossaryTerm.SCALE
+        ),
         HelpTopicId.DRIVER_HELP_HINTS to plain(
             "Show tips",
             "Shows a short tip at the top of each screen. You can still tap any question mark when tips are off.",

@@ -94,7 +94,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **Pictures** | Media mode, sheet/label sizes and sensors, Quick Toggles, Crop presets, `Crisp Barcode Mode`, Fit mode, Content Scale, Page Range, Reverse Order, Auto-Rotate, Mega-Banner, Seamless PDF stitch, length, Copies, tone controls |
 | **Labels** | Templates, label size, Wi-Fi security, border, copies |
 | **Icons & stickers** | Bookends with mirror, label badge, stickers (`X`/`Y`/size/rotation), Icon Add-Ons |
-| **Printer / Driver** | Saved printers, templates, discovery, print driver link, custom presets, roll width, alignment/offset/post-feed, fan-fold trim, darkness, dither, block mode, cooldown, pacing, tear-off feed, calibration, recent jobs, diagnostic log |
+| **Printer / Driver** | Saved printers, templates, discovery, print driver link, banner length from the Print dialog, custom presets, roll width, alignment/offset/post-feed, fan-fold trim, darkness, dither, block mode, cooldown, pacing, tear-off feed, calibration, recent jobs, diagnostic log |
 
 **Hardware settings help** must give the trigger and an example:
 
@@ -118,7 +118,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | ID | Requirement | Status |
 | :--- | :--- | :--- |
 | **PRINT-1** | Publish all saved and detected Bluetooth/USB printers to Android's Print dialog, each with its own DPI and paper sizes. | **Shipped** |
-| **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. | **Shipped** |
+| **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. A picked banner length keeps the page's proportions by default and says so; a setting or one tap uses the exact length instead (one-page jobs). | **Shipped** |
 | **PRINT-3** | Stage the PDF safely, then open the app, with a tap-to-open notification when Android blocks the launch. | **Shipped** |
 | **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the Pictures tab with the job loaded. |
 | **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3). See 6.2. |

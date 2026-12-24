@@ -6,6 +6,7 @@ import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.LabelTemplate
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.TextPrintMode
 
 /** Everyday names for choices shown in Easy Mode. Advanced Mode keeps each option's `displayName`. */
@@ -14,6 +15,11 @@ object EasyLabels {
     fun of(mode: TextPrintMode): String = when (mode) {
         TextPrintMode.BANNER -> "Banner"
         TextPrintMode.NOTE -> "Note or list"
+    }
+
+    fun of(mode: SystemPrintLengthMode): String = when (mode) {
+        SystemPrintLengthMode.KEEP_SHAPE -> "Keep the page's shape"
+        SystemPrintLengthMode.PICKED_LENGTH -> "Use the length I picked"
     }
 
     fun of(style: BannerTextStyle): String = when (style) {

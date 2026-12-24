@@ -57,6 +57,7 @@ import com.creuzerm.thermalbanner.render.PagedPdfSource
 import com.creuzerm.thermalbanner.render.PagedSource
 import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PdfBannerSource
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.TextBannerConfig
 import com.creuzerm.thermalbanner.render.TextBannerSource
 import com.creuzerm.thermalbanner.render.TextNoteAlignment
@@ -67,8 +68,10 @@ import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.extractLumaStats
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
+import com.creuzerm.thermalbanner.render.pickedBannerLengthFeet
 import com.creuzerm.thermalbanner.render.renderAdjustedTonePreviewBitmap
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
+import com.creuzerm.thermalbanner.render.startsAtPickedLength
 import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.service.PrintExecutionHost
 import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
@@ -1017,8 +1020,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            val pickedFeet = pickedBannerLengthFeet(parsedSize)
             state.copy(
                 mediaState = sizedMedia.copy(
+                    autoLength = if (pickedFeet == null) {
+                        sizedMedia.autoLength
+                    } else {
+                        !startsAtPickedLength(settings.systemPrintLengthMode, pickedFeet, staged.pageCount)
+                    },
+                    fixedLengthFeet = pickedFeet ?: sizedMedia.fixedLengthFeet,
                     uri = Uri.fromFile(staged.pdfFile),
                     isPdf = true,
                     displayName = staged.label,
@@ -1033,6 +1043,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         appendLog("Loaded Android Print job: ${staged.label} (${staged.mediaSizeId ?: "Default"})")
         scheduleMediaPreview()
+    }
+
+    /** The banner length for later jobs from Android's Print dialog, and for the one that is waiting now. */
+    fun setSystemPrintLengthMode(mode: SystemPrintLengthMode) {
+        updateSettings { it.copy(systemPrintLengthMode = mode) }
+        val staged = _uiState.value.stagedPrintJob ?: return
+        val picked = pickedBannerLengthFeet(parseSystemMediaSizeId(staged.mediaSizeId))
+        setStagedJobToPickedLength(startsAtPickedLength(mode, picked, staged.pageCount))
+    }
+
+    /** For the waiting job only: exactly the length picked in Android's Print dialog, or the page's own shape. */
+    fun setStagedJobToPickedLength(usePickedLength: Boolean) {
+        val picked = pickedBannerLengthFeet(parseSystemMediaSizeId(_uiState.value.stagedPrintJob?.mediaSizeId)) ?: return
+        updateMediaOptions { it.copy(autoLength = !usePickedLength, fixedLengthFeet = picked) }
     }
 
     fun setMediaUri(uri: Uri, mimeType: String?, displayName: String, cacheLocally: Boolean = false) {
