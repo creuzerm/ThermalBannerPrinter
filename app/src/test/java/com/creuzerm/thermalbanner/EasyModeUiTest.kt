@@ -140,6 +140,23 @@ class EasyModeUiTest {
     }
 
     @Test
+    fun bannerText_goesUpToFourStripsAndSaysHowMuchPaper() {
+        addPrinter()
+        openTab("Banner")
+        compose.onNodeWithText("4× (", substring = true).performScrollTo().performClick()
+        compose.waitUntil(15_000) {
+            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+            vm.uiState.value.textState.lengthFeet > 0f
+        }
+        compose.onNodeWithText("Print All 4 Strips").assertExists()
+        compose.onNodeWithText("Strip 4").assertExists()
+        compose.onNodeWithText("ft of paper in all", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("ft each, 4 strips", substring = true).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(4, vm.uiState.value.textState.config.verticalTiles) }
+        screenshot("phone-banner-4x")
+    }
+
+    @Test
     fun withoutAPrinter_theMainButtonTakesYouToThePrinterTab() {
         compose.onNodeWithText("Choose a printer first").assertIsDisplayed().performClick()
         compose.onNodeWithText("Look for printers").performScrollTo().assertIsDisplayed()

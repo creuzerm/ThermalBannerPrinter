@@ -30,6 +30,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -86,6 +87,36 @@ class RenderedOutputTest {
             pocketWidth, TextBannerConfig(text = "HELLO", textStyle = style, borderStyle = BannerBorderStyle.NONE), 203
         ).use { darkCount(renderAll(it, 256)) }
         assertTrue(ink(BannerTextStyle.OUTLINE) < ink(BannerTextStyle.SOLID))
+    }
+
+    @Test
+    fun fourStripText_drawsFourDifferentStripsOfTheSameLength() {
+        // TODO T-14: the fourth strip used to be a copy of the third.
+        fun strip(tiles: Int, index: Int) = TextBannerSource(
+            pocketWidth, TextBannerConfig(text = "HI", verticalTiles = tiles, tileIndex = index), 203
+        )
+        val strips = (0..3).map { index -> strip(4, index).use { renderAll(it, 256) } }
+        assertEquals("Strips must line up when taped together", 1, strips.map { it.size }.toSet().size)
+        for ((index, strip) in strips.withIndex()) assertTrue("Strip ${index + 1} is blank", darkCount(strip) > 500)
+        for (a in 0..3) for (b in a + 1..3) assertFalse("Strips ${a + 1} and ${b + 1} match", strips[a].contentEquals(strips[b]))
+        val three = strip(3, 0).use { it.lengthFeet }
+        assertTrue("4× letters are bigger, so the banner is longer", strip(4, 0).use { it.lengthFeet } > three)
+    }
+
+    @Test
+    fun aMessageTooLongForTheRoll_isShrunkInsteadOfLosingItsEnds() {
+        val config = TextBannerConfig(text = "W".repeat(120), verticalTiles = 4, tileIndex = 1, borderStyle = BannerBorderStyle.NONE)
+        TextBannerSource(pocketWidth, config, 203).use { source ->
+            assertEquals(32f, source.lengthFeet, 0.5f)
+            fun inkAt(startY: Int): Int {
+                val band = Bitmap.createBitmap(pocketWidth, 64, Bitmap.Config.ARGB_8888)
+                source.renderBand(startY, 64, band)
+                return darkCount(pixels(band))
+            }
+            assertEquals("The first letter is cut off", 0, inkAt(0))
+            assertEquals("The last letter is cut off", 0, inkAt(source.totalHeightDots - 64))
+            assertTrue("Nothing printed in the middle", (0..9).sumOf { inkAt(source.totalHeightDots / 2 + it * 64) } > 0)
+        }
     }
 
     @Test

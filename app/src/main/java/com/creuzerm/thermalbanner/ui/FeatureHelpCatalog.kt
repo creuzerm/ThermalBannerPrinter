@@ -137,7 +137,7 @@ object FeatureHelpCatalog {
             tabIndex = 0,
             tabLabel = "Banner",
             headline = "Text Banners & Upright Notes",
-            description = "Create rotated horizontal party/sign banners up to 32 ft (or 1x-3x Mega-Banners) and upright wrapped Notes/checklists with optional icons and stickers.",
+            description = "Create rotated horizontal party/sign banners up to 32 ft (or 1x-4x Mega-Banners) and upright wrapped Notes/checklists with optional icons and stickers.",
             plainTopic = HelpTopicId.TAB_BANNER
         ),
         AppGuideSection(
@@ -253,10 +253,10 @@ object FeatureHelpCatalog {
         ),
         FeatureHelpEntry(
             id = HelpTopicId.TEXT_MEGA_BANNER,
-            title = "Mega-Banner Height (1x-3x)",
-            summary = "Splits tall text banners into 1, 2, or 3 edge-to-edge paper strips you tape together for giant signs.",
-            whenToUse = "Use 2x or 3x when a single roll width is not tall enough; print all strips or reprint one strip.",
-            example = "On an 8.5\" roll, 3x stitches three continuous strips into a ~25.5\" tall wall banner with trim marks."
+            title = "Mega-Banner Height (1x-4x)",
+            summary = "Splits tall text banners into 1 to 4 edge-to-edge paper strips you tape together for giant signs.",
+            whenToUse = "Use 2x-4x when a single roll width is not tall enough; print all strips or reprint one strip. Each strip is as long as the banner, so 4x uses four times the paper.",
+            example = "On an 8.5\" roll, 4x stitches four continuous strips into a ~34\" tall wall banner with trim marks."
         ),
         FeatureHelpEntry(
             id = HelpTopicId.TEXT_LETTER_STYLE,

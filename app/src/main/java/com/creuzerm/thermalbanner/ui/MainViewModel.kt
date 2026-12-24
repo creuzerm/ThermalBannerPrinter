@@ -66,9 +66,11 @@ import com.creuzerm.thermalbanner.render.buildBannerPrintUnits
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.extractLumaStats
+import com.creuzerm.thermalbanner.render.linesSinceRestAfterStrip
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
 import com.creuzerm.thermalbanner.render.renderAdjustedTonePreviewBitmap
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
+import com.creuzerm.thermalbanner.render.restsBeforeNextStrip
 import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.service.PrintExecutionHost
 import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
@@ -1699,8 +1701,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val tileIndices = computeTileIndices(
                 verticalTiles = media.verticalTiles,
                 printAllTiles = media.printAllTiles,
-                tileIndex = media.tileIndex,
-                maxTiles = 4
+                tileIndex = media.tileIndex
             )
             val jobLabel = when {
                 media.verticalTiles > 1 -> "Poster (${tileIndices.size} strip${if (tileIndices.size == 1) "" else "s"})"
@@ -1964,10 +1965,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val units = buildBannerPrintUnits(tileIndices, copies)
                 val totalUnits = units.size
                 val cooldownLines = profile.cooldownEveryFeet * 12 * profile.dpi
+                var linesSinceRest = 0
                 for ((idx, unit) in units.withIndex()) {
                     var source: BandSource? = null
                     try {
                         source = withContext(Dispatchers.IO) { createSource(unit.tileIndex) }
+                        if (restsBeforeNextStrip(linesSinceRest, source.totalHeightDots, cooldownLines)) {
+                            appendLog("Thermal cooldown pause between strips (${profile.cooldownSeconds}s)...")
+                            run.updateStatus { it.copy(message = "Cooling printhead (${profile.cooldownSeconds}s)...") }
+                            delay(profile.cooldownSeconds * 1000L)
+                            linesSinceRest = 0
+                        }
+                        linesSinceRest = linesSinceRestAfterStrip(linesSinceRest, source.totalHeightDots, cooldownLines)
                         val stripLabel = buildString {
                             append(jobLabel)
                             when {

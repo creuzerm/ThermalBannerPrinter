@@ -120,6 +120,7 @@ import com.creuzerm.thermalbanner.render.BannerFont
 import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.FitMode
 import com.creuzerm.thermalbanner.render.LabelTemplate
+import com.creuzerm.thermalbanner.render.MAX_BANNER_STRIPS
 import com.creuzerm.thermalbanner.render.ManualCropRect
 import com.creuzerm.thermalbanner.render.TextNoteAlignment
 import com.creuzerm.thermalbanner.render.TextNoteLayoutHelper
@@ -128,6 +129,7 @@ import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private val AppColorScheme = lightColorScheme(
@@ -871,15 +873,11 @@ private fun TextBannerTab(
                     showHelpHints = showHelpHints
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
-                        2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
-                        3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
-                    ).forEach { (tiles, label) ->
+                    for (tiles in 1..MAX_BANNER_STRIPS) {
                         FilterChip(
                             selected = cfg.verticalTiles == tiles,
                             onClick = { onUpdateText { it.copy(verticalTiles = tiles, tileIndex = 0) } },
-                            label = { Text(label) }
+                            label = { Text("$tiles× (${String.format(Locale.US, "%.1f\"", rollWInches * tiles)})") }
                         )
                     }
                 }
@@ -901,6 +899,12 @@ private fun TextBannerTab(
                                 label = { Text("Strip ${t + 1}") }
                             )
                         }
+                    }
+                    if (textState.printAllTiles && textState.lengthFeet > 0f) {
+                        Text(
+                            String.format(Locale.US, "Uses about %.0f ft of paper in all.", ceil(textState.lengthFeet * cfg.verticalTiles)),
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
 
@@ -1094,7 +1098,7 @@ private fun TextBannerTab(
                 } else if (isNoteMode) {
                     "Print note (${TextNoteLayoutHelper.formatScrollLengthLabel(textState.lengthFeet)})"
                 } else {
-                    val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) ", ${cfg.verticalTiles} strips" else ""
+                    val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) " each, ${cfg.verticalTiles} strips" else ""
                     "Print banner (${String.format(Locale.US, "%.1f ft", textState.lengthFeet)}$suffix)"
                 },
                 onPrint = onPrint,
@@ -1347,7 +1351,7 @@ private fun MediaBannerTab(
                                         "• Prints each selected PDF page onto its own fan-fold sheet with Black-Mark (0x26) or Plain Pad.\n" +
                                             "• Supports Page Range (e.g. 1-3) and Reverse Order so Page 1 lands on top."
                                     M832Protocol.MediaCategory.BANNER ->
-                                        "• Wide landscape images auto-rotate 90° and optionally tile into 2× or 3× mega-banners.\n" +
+                                        "• Wide landscape images auto-rotate 90° and optionally tile into 2×, 3×, or 4× mega-banners.\n" +
                                             "• Multi-page PDFs stitch seamlessly with excess page margins trimmed."
                                 },
                                 style = MaterialTheme.typography.bodyMedium

@@ -148,7 +148,7 @@ internal fun computeBannerStrokeMetrics(
     textSizePx: Float,
     tiles: Int = 1
 ): BannerStrokeMetrics {
-    val safeTiles = tiles.coerceIn(1, 3)
+    val safeTiles = tiles.coerceIn(1, MAX_BANNER_STRIPS)
     val safeSize = textSizePx.coerceAtLeast(1f)
     return when (style) {
         BannerTextStyle.SOLID -> BannerStrokeMetrics(0f, 0f, 0f)
@@ -417,7 +417,7 @@ class TextBannerSource(
 ) : BandSource {
 
     private val isNoteMode: Boolean = config.printMode == TextPrintMode.NOTE
-    private val tiles: Int = if (isNoteMode) 1 else config.verticalTiles.coerceIn(1, 3)
+    private val tiles: Int = if (isNoteMode) 1 else config.verticalTiles.coerceIn(1, MAX_BANNER_STRIPS)
     private val activeTile: Int = if (isNoteMode) 0 else config.tileIndex.coerceIn(0, tiles - 1)
     private val virtualCrossHeightDots: Int = widthDots * tiles
 
@@ -576,6 +576,16 @@ class TextBannerSource(
                 strokeMetrics = computeBannerStrokeMetrics(config.textStyle, fittedTextSizePx, tiles)
                 totalHeightDots = targetLen.roundToInt().coerceAtLeast(dpi)
             } else {
+                // A long message on several strips can pass the 32 ft limit: shrink it to fit instead of cutting off its ends.
+                val maxLen = 32 * 12 * dpi
+                val prelimBleed = computeBannerStrokeMetrics(config.textStyle, trialSize, tiles).horizontalBleedPx
+                val usableLen = (maxLen - paddingPx * 2f - borderInsetPx * 1.2f - prelimBleed * 2f - totalReservedBookendW)
+                    .coerceAtLeast(100f)
+                basePaint.textSize = trialSize
+                val naturalW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(1f)
+                if (naturalW > usableLen) {
+                    trialSize *= (usableLen / naturalW)
+                }
                 fittedTextSizePx = trialSize.coerceAtLeast(18f)
                 basePaint.textSize = fittedTextSizePx
                 lineAdvancePx = fittedTextSizePx * lineSpacingFactor
@@ -583,7 +593,7 @@ class TextBannerSource(
                 val maxLineW = lines.maxOf { basePaint.measureText(it.ifEmpty { " " }) }.coerceAtLeast(100f)
                 val autoLen = (maxLineW + strokeMetrics.horizontalBleedPx * 2f + paddingPx * 2f + borderInsetPx * 1.2f + totalReservedBookendW)
                     .roundToInt()
-                    .coerceIn(dpi, 32 * 12 * dpi)
+                    .coerceIn(dpi, maxLen)
                 totalHeightDots = autoLen
             }
         }
@@ -921,7 +931,7 @@ class ImageBannerSource(
     private val overlays: List<IconOverlay> = emptyList()
 ) : BandSource {
 
-    private val tiles: Int = verticalTiles.coerceIn(1, 4)
+    private val tiles: Int = verticalTiles.coerceIn(1, MAX_BANNER_STRIPS)
     private val activeTile: Int = tileIndex.coerceIn(0, tiles - 1)
     private val virtualCrossWidth: Int = widthDots * tiles
     private val rotate90: Boolean = autoRotateLandscape && sourceBitmap.width > sourceBitmap.height
@@ -1178,7 +1188,7 @@ class PdfBannerSource(
     private val lock = Any()
     private val renderer = PdfRenderer(pfd)
     private val iconCache = IconSpriteCache()
-    private val tiles: Int = verticalTiles.coerceIn(1, 4)
+    private val tiles: Int = verticalTiles.coerceIn(1, MAX_BANNER_STRIPS)
     private val activeTile: Int = tileIndex.coerceIn(0, tiles - 1)
     private val virtualCrossWidth: Int = widthDots * tiles
     private val contentScale: Float = scalePercent.coerceIn(25, 200) / 100f
