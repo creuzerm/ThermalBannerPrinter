@@ -305,7 +305,7 @@ class ThermalPrintService : PrintService() {
                     (usb != null && it.usbVendorId == usb.vendorId && it.usbProductId == usb.productId)
             }
             if (existing != null) return existing
-            val family = DriverRegistry.detectProtocolForBluetoothName(usb?.name) ?: ProtocolFamily.PHOMEMO_M832
+            val family = DriverRegistry.detectProtocolForUsb(usb?.name, usb?.vendorId)
             return SavedPrinterProfile(
                 id = "usb_${devId ?: 0}",
                 name = usb?.name ?: "USB Thermal Printer",
@@ -385,7 +385,7 @@ class ThermalPrintService : PrintService() {
             usbAttached.forEach { usb ->
                 val pair = "${usb.vendorId}:${usb.productId}"
                 if (pair !in coveredUsbPairs) {
-                    val family = DriverRegistry.detectProtocolForBluetoothName(usb.name) ?: ProtocolFamily.PHOMEMO_M832
+                    val family = DriverRegistry.detectProtocolForUsb(usb.name, usb.vendorId)
                     val tempProfile = SavedPrinterProfile(
                         id = "usb_${usb.deviceId}",
                         name = "${usb.name} (USB)",

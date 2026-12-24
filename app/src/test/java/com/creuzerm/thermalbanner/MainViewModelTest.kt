@@ -210,4 +210,21 @@ class MainViewModelTest {
         vm.setSharedBannerText("Hello") // writes to the log, which must not wipe the message
         assertTrue(vm.uiState.value.printStatus.message.startsWith("That file could not be opened"))
     }
+
+    @Test
+    fun aFailedIconImport_saysSoInPlainWords() {
+        // TODO T-26: the failure used to be stored where no screen showed it.
+        vm.importIconForTarget(
+            android.net.Uri.fromFile(java.io.File(app.cacheDir, "missing-icon.svg")),
+            com.creuzerm.thermalbanner.icons.IconPickerTarget.TEXT_BANNER_LEFT
+        )
+        repeat(100) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            if (vm.uiState.value.iconStatusMessage != null) return@repeat
+            Thread.sleep(20)
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertNotNull(vm.uiState.value.iconStatusMessage)
+        assertEquals(MainViewModel.ICON_IMPORT_FAILED_MESSAGE, vm.uiState.value.printStatus.message)
+    }
 }

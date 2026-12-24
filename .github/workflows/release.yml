@@ -17,7 +17,7 @@ permissions:
 
 # Never run two releases of the same tag at once.
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref }}
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:

@@ -180,7 +180,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 | **ENG-6** | **Job queue.** One job prints at a time; later jobs wait visibly instead of being ignored. | **Planned** (T-3). One job runs at a time today and an extra in-app print request is ignored. |
 | **ENG-7** | Hardware status on request: battery, paper, cover, heat, and raw hex where supported. | **Shipped** |
 | **ENG-8** | Check status **before** a print and warn on paper-out, cover-open, or overheat, without blocking printers that do not reply. | **Planned** (T-16) |
-| **ENG-9** | Optional cooldown pauses. | **Partial** (T-17). Applies to banners only, not sheets or labels. |
+| **ENG-9** | Optional cooldown pauses. | **Shipped** for banners. Sheets and labels print without pauses, and the help says so. |
 
 ---
 

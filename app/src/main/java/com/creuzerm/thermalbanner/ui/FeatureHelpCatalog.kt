@@ -705,7 +705,7 @@ object FeatureHelpCatalog {
         FeatureHelpEntry(
             id = HelpTopicId.DRIVER_COOLDOWN,
             title = "Thermal Cooldown Pause",
-            summary = "Inserts an automatic 2-15 s pause every 1-10 ft during long jobs to prevent thermal head overheating.",
+            summary = "Inserts an automatic 2-15 s pause every 1-10 ft during long banner jobs to prevent thermal head overheating. Sheets and labels print without pauses.",
             whenToUse = "Enable when printing dense dark photos or solid multi-foot banners on portable battery printers.",
             example = "Set a 5 s pause every 3 ft on dense photo banners so the printer never trips its overheat protection."
         ),

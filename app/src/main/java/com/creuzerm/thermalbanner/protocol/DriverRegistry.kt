@@ -106,5 +106,17 @@ object DriverRegistry {
         }
     }
 
+    /** USB vendor IDs whose unnamed printers speak the M832-style protocol. */
+    private val M832_USB_VENDOR_IDS = setOf(0x0483, 0x0493)
+
+    /**
+     * Default protocol for a USB printer that has not been saved yet. The app and the Android
+     * print service both use this, so the same printer gets the same protocol in both.
+     */
+    fun detectProtocolForUsb(name: String?, vendorId: Int?): ProtocolFamily =
+        detectProtocolForBluetoothName(name)
+            ?: if (vendorId != null && vendorId in M832_USB_VENDOR_IDS) ProtocolFamily.PHOMEMO_M832
+            else ProtocolFamily.ESC_POS_RASTER
+
     fun isLikelyThermalPrinter(name: String?): Boolean = detectProtocolForBluetoothName(name) != null
 }

@@ -428,7 +428,7 @@ object PlainLanguageHelp {
         ),
         HelpTopicId.DRIVER_COOLDOWN to plain(
             "Rest breaks",
-            "Pauses during long prints so the printer does not get too hot. This helps with big dark pictures.",
+            "Pauses during long banners so the printer does not get too hot. This helps with big dark pictures. Sheets and labels print without breaks.",
             GlossaryTerm.PRINTHEAD
         ),
         HelpTopicId.DRIVER_PACING_DELAY to plain(

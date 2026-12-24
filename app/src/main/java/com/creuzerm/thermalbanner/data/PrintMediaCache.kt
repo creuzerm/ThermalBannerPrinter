@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.Locale
 
 /**
@@ -18,6 +20,12 @@ object PrintMediaCache {
     const val SUBDIR_NAME = "staged_media"
     const val DEFAULT_MAX_FILES = 12
     const val DEFAULT_MAX_TOTAL_BYTES = 64L * 1024L * 1024L
+
+    /**
+     * Largest single file copied in from Share or Open with. Long PDF banners stay far below
+     * this; anything bigger is left at its original link instead of filling storage.
+     */
+    const val MAX_COPY_BYTES = 256L * 1024L * 1024L
 
     fun mediaCacheDir(baseCacheDir: File): File {
         val dir = File(baseCacheDir, SUBDIR_NAME)
@@ -98,6 +106,22 @@ object PrintMediaCache {
         }
     }
 
+    /**
+     * Copies at most [maxBytes] from [input] to [output]. Returns false, having stopped early,
+     * when the input is larger, so the caller can drop the partial copy.
+     */
+    fun copyBounded(input: InputStream, output: OutputStream, maxBytes: Long): Boolean {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) return true
+            total += read
+            if (total > maxBytes) return false
+            output.write(buffer, 0, read)
+        }
+    }
+
     fun copyUriToCache(
         context: Context,
         uri: Uri,
@@ -118,10 +142,9 @@ object PrintMediaCache {
                 ?: return@runCatching false
             input.use { src ->
                 FileOutputStream(outFile).use { dst ->
-                    src.copyTo(dst)
+                    copyBounded(src, dst, MAX_COPY_BYTES)
                 }
-            }
-            outFile.length() > 0L
+            } && outFile.length() > 0L
         }.getOrDefault(false)
 
         if (!copied) {

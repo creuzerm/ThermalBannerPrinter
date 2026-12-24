@@ -39,24 +39,22 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
 | **T-7** | A banner length chosen in Android's Print dialog (such as 10 ft) is loaded with auto length still on, so the chosen length seems to be ignored. Decide the intended behaviour, then fix or document it. | PRINT-2 | — |
-| **T-8** | An unsaved USB printer with an unknown name gets a different default protocol in `ThermalPrintService` than in the app. Share one detection function. | PRINT-1, ENG-2 | — |
-| **T-17** | Apply cooldown pauses to sheets and labels, or say in the help that they are banner-only. | ENG-9 | — |
-| **T-26** | A failed icon import shows nothing: `iconStatusMessage` is set but no screen displays it. Show it, in plain words in Easy Mode. | UX-1 | — |
-| **T-19** | History records a job before checking that it can start, so prints that never ran are listed. | HIST-1 | — |
+| **T-19** | History records a job before checking that it can start, so prints that never ran are listed. Moving `recordHistory` after the checks is simple, but four existing tests rely on the old order with no printer linked; they need the fake printer socket from `PrintSurvivesClosingAppTest` first. | HIST-1 | — |
 
 ## Maintenance
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
 | **T-20** | Update Android SDK, Gradle plugin, Kotlin, and libraries (AGP 8.5.2, Gradle 8.7, Kotlin 2.0.21, `compileSdk`/`targetSdk` 34, Compose BOM 2024.09, Robolectric 4.13 are all a year or more old). Do it alongside PrintImposer, ThermalBannerIcons and ezsign, which share the same setup. | NFR-4 | — |
-| **T-28** | Pin GitHub Actions to full commit SHAs (with the version in a comment) and add a `.github/dependabot.yml` for `github-actions` and `gradle` so the pins and libraries stay current. Needs network access to look up the SHAs. | — | — |
+| **T-28** | Pin GitHub Actions to full commit SHAs (with the version in a comment) and add a `.github/dependabot.yml` for `github-actions` and `gradle` so the pins and libraries stay current. Needs network access to look up the SHAs, which the cloud agent environment did not have on 2026-12-24. | — | — |
 | **T-29** | Add `distributionSha256Sum` to `gradle/wrapper/gradle-wrapper.properties` (from the official Gradle checksum page) so a tampered Gradle download is refused. Do it with T-20 when Gradle is updated. | — | — |
-| **T-30** | Cap the size of files copied from Share/Open with into the cache (`PrintMediaCache.copyUriToCache` copies without a limit, so a huge shared file can fill storage before pruning runs). Pick a limit that still fits long PDF banners. | ENG-6 | — |
 | **T-21** | Accessibility pass: TalkBack, touch targets, large fonts. | NFR-5 | — |
 | **T-22** | Test what is still uncovered: fake Bluetooth/USB transports, `ThermalPrintService` and its bridge, PDF rendering, icon import, memory, and emulator tests for setup and Share. Line coverage is about 62%; `ThermalBluetoothTransport` is about 5%. | Section 9 | — |
 | **T-23** | Split `ThermalBannerApp.kt` (3,100+ lines) by tab and `MainViewModel.kt` (2,300+) by responsibility. Claim this alone: it conflicts with most other work. | — | — |
 
 ## Done
+
+- 2026-12-24 (`claude`): Finished T-8, T-17, T-26 and T-30. Unsaved USB printers get the same default protocol in the app and in Android Print (`DriverRegistry.detectProtocolForUsb`); the print service used to assume the M832-style protocol for any unnamed USB printer, so an unnamed one from another vendor now gets ESC/POS there too. The help says cooldown pauses apply to banners only. A failed icon import now shows a plain message on the status bar. Files copied in from Share or Open with stop at 256 MB and stay at their original link instead. Not tried on a real device or printer; verified by CI only.
 
 - 2026-12-23 (`claude`): The manual release form no longer starts with `v2.0.0` in its tag box. A release started with that value by accident replaced the app file on the old v2.0.0 release. The box is now empty and has to be filled in. Typing an old tag still replaces that release's files.
 - 2026-12-23 (`claude`): Code and security review. Files from other apps are now opened only as `content://` links served by another app (`IncomingUriPolicy`), so another app cannot hand over a `file://` link into this app's private storage. The USB permission request wraps an explicit `Intent`; on Android 14 the old implicit mutable `PendingIntent` is refused by the system. Release workflow fails without signing secrets, runs lint, validates the tag, keeps passwords to the build step and attests build provenance (was T-6); both workflows use read-only tokens by default. Not tried on a real device or printer; verified by CI only.
