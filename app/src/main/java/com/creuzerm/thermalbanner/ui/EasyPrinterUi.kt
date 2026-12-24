@@ -322,26 +322,6 @@ fun EasyPrinterTab(
     )
 }
 
-/** Which banner length jobs from Android's Print dialog start with. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun SystemPrintLengthSetting(
-    mode: SystemPrintLengthMode,
-    showHelpHints: Boolean,
-    onSetMode: (SystemPrintLengthMode) -> Unit
-) {
-    HelpOptionLabel("Banner Length from the Print Dialog", HelpTopicId.DRIVER_SYSTEM_PRINT_LENGTH, showHelpHints)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SystemPrintLengthMode.entries.forEach { choice ->
-            FilterChip(
-                selected = mode == choice,
-                onClick = { onSetMode(choice) },
-                label = { Text(EasyLabels.of(choice)) }
-            )
-        }
-    }
-}
-
 @Composable
 fun AdvancedModeSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -383,6 +363,26 @@ private fun ChoiceCard(
                 Icon(Icons.Rounded.CheckCircle, contentDescription = "In use", tint = MaterialTheme.colorScheme.primary)
             }
             trailing?.invoke()
+        }
+    }
+}
+
+/** Which banner length jobs from Android's Print dialog start with. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SystemPrintLengthSetting(
+    mode: SystemPrintLengthMode,
+    showHelpHints: Boolean,
+    onSetMode: (SystemPrintLengthMode) -> Unit
+) {
+    HelpOptionLabel("Banner Length from the Print Dialog", HelpTopicId.DRIVER_SYSTEM_PRINT_LENGTH, showHelpHints)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SystemPrintLengthMode.entries.forEach { choice ->
+            FilterChip(
+                selected = mode == choice,
+                onClick = { onSetMode(choice) },
+                label = { Text(EasyLabels.of(choice)) }
+            )
         }
     }
 }
