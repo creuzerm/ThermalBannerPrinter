@@ -101,6 +101,32 @@ fun parseSystemMediaSizeId(mediaSizeId: String?): ParsedSystemMediaSize? {
     }
 }
 
+/** What to do with a banner length picked in Android's Print dialog when the page itself has another shape. */
+enum class SystemPrintLengthMode {
+    /** The page keeps its proportions, so the print may be shorter or longer than the picked length. */
+    KEEP_SHAPE,
+
+    /** The print is exactly the picked length, so the page may be stretched or squashed. */
+    PICKED_LENGTH
+}
+
+/** Length of every `ROLL_*` size offered in Android's Print dialog. */
+const val ROLL_MEDIA_LENGTH_FEET = 3f
+
+/** The banner length picked in Android's Print dialog, or null for sizes that are not a length of roll. */
+fun pickedBannerLengthFeet(size: ParsedSystemMediaSize?): Float? = when (size) {
+    is ParsedSystemMediaSize.BannerLengthFeet -> clampBannerLengthFeet(size.feet)
+    is ParsedSystemMediaSize.RollWidth -> ROLL_MEDIA_LENGTH_FEET
+    else -> null
+}
+
+/**
+ * Whether a job from Android's Print dialog starts at exactly the picked length. Only one-page jobs do:
+ * the dialog's length is per page, so forcing it on a longer document would squash all its pages into one.
+ */
+fun startsAtPickedLength(mode: SystemPrintLengthMode, pickedFeet: Float?, pageCount: Int): Boolean =
+    mode == SystemPrintLengthMode.PICKED_LENGTH && pickedFeet != null && pageCount == 1
+
 /**
  * Resolves static CropPreset variants into normalized [0..1] coordinates.
  * Returns null for [CropPreset.AUTO_SMART], which requires pixel/content inspection.
