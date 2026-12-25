@@ -24,7 +24,7 @@ During `onServicesDiscovered`:
 - **Skipped Standard Services:** Generic Access (`00001800-...`) and Generic Attribute (`00001801-...`).
 - **Writable Characteristics:** Collects all characteristics with `PROPERTY_WRITE_NO_RESPONSE` or `PROPERTY_WRITE`. Throws `IOException` if none are found.
 - **Automatic Notify/Indicate Subscription:** For any characteristic with `PROPERTY_NOTIFY` or `PROPERTY_INDICATE`, calls `gatt.setCharacteristicNotification(char, true)` and writes `ENABLE_NOTIFICATION_VALUE` to CCCD `00002902-0000-1000-8000-00805F9B34FB` (using the API 33+ `writeDescriptor(desc, value)` overload when `Build.VERSION.SDK_INT >= TIRAMISU`).
-- **Target Characteristic Selection:** Iterates `preferredBleCharHints` (per-profile override `bleCharUuidHint` or `protocolFamily.defaultBleCharHints`, matched case-insensitively by UUID substring) and selects the first matching writable characteristic, falling back to `writableChars.first()`.
+- **Target Characteristic Selection:** Iterates `preferredBleCharHints` (`protocolFamily.defaultBleCharHints`, matched case-insensitively by UUID substring) and selects the first matching writable characteristic, falling back to `writableChars.first()`.
 - **Write Mode Selection:** Uses `WRITE_TYPE_NO_RESPONSE` when `PROPERTY_WRITE_NO_RESPONSE` is advertised, otherwise `WRITE_TYPE_DEFAULT`.
 
 ---

@@ -32,5 +32,5 @@ For rebranded or non-standard ESC/POS hardware, any saved printer profile overri
 - **DPI:** `72–600 DPI` (e.g., `300 DPI` desktop label printers)
 - **Head Width:** `64–4096 px`
 - **Bit Order:** `MSB_FIRST` (default) or `LSB_FIRST` override
-- **BLE Characteristic Hint:** Custom substring (`bleCharUuidHint`) evaluated before default hints `["ff02", "ae01", "2af1", "bef8d6c9"]`
+- **BLE Characteristic Hints:** default hints `["ff02", "ae01", "2af1", "bef8d6c9"]` (the per-printer override was removed on 2026-12-25)
 - **Auto-Cut, Drain & Session Hold:** `DISABLED`, `PARTIAL`, `FULL`, or `FEED_AND_PARTIAL` (`GS V`), with `0–180 s` drain floor (auto-scaled up to `600 s` via `5–150 mm/s` speed estimate), `GS r 1` completion probe early exit, and optional **Keep Bluetooth Connected** (`1–15 min` idle timeout)

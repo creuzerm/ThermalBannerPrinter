@@ -89,7 +89,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **UX-5** | **Remove a printer** with a confirmation prompt, reassigning the active printer. | **Shipped** |
 | **UX-6** | **Test print:** 1.2" banner strip, label, and fan-fold calibration prints. | **Shipped** in the Printer tab; not yet offered during setup (T-11). |
 | **UX-7** | **Uncluttered tabs.** Print always visible, less-used options folded away, no duplicate controls, two columns on wide screens. | **Shipped** |
-| **UX-8** | **Automatic first printer.** When no printer is saved, save the first likely Bluetooth or USB printer without asking. | **Partial** (T-32). Works, but can save a device that is not a printer. Whether to ask first is open (D-10). |
+| **UX-8** | **First printer offered.** When no printer is saved, offer the first likely Bluetooth or USB printer with **Use this printer** and **Not now**; nothing is saved until the user chooses (D-10). | **Shipped** (2026-12-25). Other USB devices can still be offered (T-32). |
 | **UX-9** | **Nicknames.** Rename a printer; the new name shows in the app and in Android's Print dialog. | **Shipped** |
 | **UX-10** | **USB printers survive replugging.** A saved USB printer is found again by its vendor and product ID, and Android's USB permission is requested when needed. | **Shipped**. Two identical USB printers cannot be told apart. |
 | **UX-11** | **Diagnostic log.** The last 120 events, with a clear button, for support requests. | **Shipped** (Advanced Mode). |
@@ -121,7 +121,6 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **DPI & Printhead Width** | `72–600 DPI`, `64–4096 px`; for example `203 / 384` (57–58 mm), `203 / 576` (80 mm), `300 / 2352` (8.5"). |
 | **Bit Order** | Use `LSB First` if 8-pixel columns look mirrored or scrambled. |
 | **Transport Mode** | `Auto` tries Classic SPP, then BLE; `USB_OTG` is chosen explicitly. |
-| **BLE Characteristic Hint** | Leave blank for defaults; enter a prefix if the printer connects but receives nothing. **No control exists yet** (T-35): the value is stored per printer but no screen sets it. |
 | **Block Mode & Pacing** | Use `Chunked 255` and more delay if long prints drop lines or stall. |
 | **Drain Hold** | `0–180 s` floor, auto-scaled to `600 s`; early exit, **Finish Now**, and **Keep Bluetooth Connected** (`1–15 min`). |
 | **Auto-Cut & Sensor Mode** | Gap, black mark, and continuous media; partial, full, and feed-and-cut. |
@@ -178,7 +177,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **TONE-1** | Live 1-bit preview (`Floyd-Steinberg`, `Atkinson`, `Threshold`) with Auto Contrast, Remove Background (`0–50%`), Brightness (`-80..+80`), Contrast (`0.5–2.5×`), Threshold (`40..220`), Invert, and Mirror. | **Shipped** |
 | **TONE-2** | **Page preview:** step through the pages of a multi-page PDF before printing sheets or labels. | **Shipped** |
 | **ICON-1** | Local SVG/PNG picker and external icon plugins with Obtainium install links. Core never fetches from the network. See the [Icon Plugin Spec](docs/plugins/ICON_PLUGIN_SPEC.md). | **Shipped** |
-| **ICON-2** | Pass plugins only privacy-filtered context: never Wi-Fi passwords, personal addresses, or camera filenames. | **Partial** (T-34). Label Wi-Fi and address fields and camera filenames are held back. Banner and note text is passed as typed, up to 500 characters, when the user browses a plugin's icons, so an address or password typed there is not filtered. |
+| **ICON-2** | Pass plugins only privacy-filtered context: never Wi-Fi passwords, personal addresses, or camera filenames. | **Shipped** (2026-12-25, T-34). Label Wi-Fi and address fields and camera filenames are held back. Banner and note text is cut to at most 8 words and 80 characters from its first line, leaves out words holding a digit, `@` or a link, and stops at words such as "password", "PIN" or "Wi-Fi". |
 | **ICON-3** | **Icon looks:** solid, outline, or white-on-black, with size and flip; stickers also move and turn. | **Shipped** |
 | **ICON-4** | **Import limits:** icons up to 4 MB, SVGs up to 512 KB, stripped of scripts and remote links. A failure is explained in plain words. | **Shipped** |
 | **HIST-1** | Keep the last 10 jobs locally for one-tap reprinting. | **Partial** (T-19). Also lists prints that never started. |
@@ -301,7 +300,7 @@ Android's own backup includes everything app-private here except print history a
 | **D-7** | Do not store Wi-Fi passwords in history; ask again on reprint. | Confirmed 2026-12-23 |
 | **D-8** | Version numbers follow the release rules in `AGENTS.md`: group changes, fixes raise the last number, and only the owner starts a release. | Proposed |
 | **D-9** | Use the hand-checked success measures in section 1.3 and the priorities in section 11. | Proposed |
-| **D-10** | Ask before saving the first printer found, instead of saving it silently (UX-8). | Proposed |
+| **D-10** | Ask before saving the first printer found, instead of saving it silently (UX-8). | Decided 2026-12-25 by the owner; shipped |
 
 ---
 
@@ -344,7 +343,7 @@ Proposed order for everything not yet Shipped (D-9). **Must** means it can print
 | **UX-5** | Cancel changes nothing. Confirm removes the printer here and from the Print dialog on next discovery, and picks another active printer. | `EasyModeUiTest`, `MainViewModelTest` |
 | **UX-6** | A test strip draws at every supported width. Label and fan-fold tests are offered in Advanced Mode. | `PictureAndIconOutputTest` |
 | **UX-7** | **Print** is visible on Banner, Pictures, and Labels without scrolling, on phone and tablet. No control appears twice. The highlighted size is the size that prints. | `EasyModeUiTest`, `MultiPrinterDriverTest` |
-| **UX-8** | With no saved printers, a paired or plugged-in printer is ready to use; a device that is not a printer is never saved. | none |
+| **UX-8** | With no saved printers, a paired or plugged-in printer is offered and is saved only after **Use this printer**; **Not now** hides that printer until the app is reopened. | `TodoCleanupTest` (which printer is offered) |
 | **UX-9** | A new name shows in the top bar and the Print dialog, and survives restart. | none |
 | **UX-10** | Unplug and replug: the saved printer still prints, asking for permission only if Android needs it. | none |
 | **UX-11** | A failed print leaves a readable reason in the log. **Clear** empties it. | none |
@@ -377,7 +376,7 @@ Proposed order for everything not yet Shipped (D-9). **Must** means it can print
 | **TONE-1** | The preview is pure black and white and changes with each control. Auto Contrast twice equals once. | `ImageToneAndContrastTddTest`, `PictureAndIconOutputTest` |
 | **TONE-2** | Arrows stop at the first and last page and respect the page range. | none |
 | **ICON-1** | Installed plugins are found. The install link contains no personal data. | `IconPluginAndLayoutTddTest` (link only) |
-| **ICON-2** | Wi-Fi and address fields never reach a plugin. Banner and note text goes only when the user chose to send it. | `IconContextSeedingTddTest` (labels and filenames only) |
+| **ICON-2** | Wi-Fi and address fields never reach a plugin. Banner and note text goes only as a few words, with no digits, emails, links or words after "password" or "Wi-Fi". | `IconContextSeedingTddTest`, `IconPluginAndLayoutTddTest` |
 | **ICON-3** | Each look prints differently and correctly. | `PictureAndIconOutputTest` |
 | **ICON-4** | Oversized or unsafe SVGs are refused or cleaned, and a failed import says so plainly. | `IconPluginAndLayoutTddTest`, `MainViewModelTest` |
 | **HIST-1** | The newest 10 jobs that really started survive restart and can be cleared. | `PrinterPrefsPersistenceTest`, `MainViewModelTest` |

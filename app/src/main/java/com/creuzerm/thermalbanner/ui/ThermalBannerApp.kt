@@ -507,7 +507,9 @@ fun ThermalBannerApp(
                             onDisconnectBt = viewModel::disconnectBluetoothPrinter,
                             onReprint = viewModel::reprintHistoryEntry,
                             onClearHistory = viewModel::clearHistory,
-                            onClearLogs = viewModel::clearLogs
+                            onClearLogs = viewModel::clearLogs,
+                            onUseFirstPrinter = viewModel::acceptFirstPrinterSuggestion,
+                            onDismissFirstPrinter = viewModel::dismissFirstPrinterSuggestion
                         )
                     } else {
                         EasyPrinterTab(
@@ -531,7 +533,9 @@ fun ThermalBannerApp(
                             onReprint = viewModel::reprintHistoryEntry,
                             onClearHistory = viewModel::clearHistory,
                             onSetSystemPrintLength = viewModel::setSystemPrintLengthMode,
-                            onSetAdvancedMode = viewModel::setAdvancedMode
+                            onSetAdvancedMode = viewModel::setAdvancedMode,
+                            onUseFirstPrinter = viewModel::acceptFirstPrinterSuggestion,
+                            onDismissFirstPrinter = viewModel::dismissFirstPrinterSuggestion
                         )
                     }
                     4 -> DriverSettingsTab(
@@ -2284,7 +2288,9 @@ private fun PrinterTab(
     onDisconnectBt: (String) -> Unit,
     onReprint: (PrintHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
-    onClearLogs: () -> Unit
+    onClearLogs: () -> Unit,
+    onUseFirstPrinter: () -> Unit = {},
+    onDismissFirstPrinter: () -> Unit = {}
 ) {
     val settings = state.settings
     val activePrinter = settings.activePrinter
@@ -2354,13 +2360,16 @@ private fun PrinterTab(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
-        if (settings.savedPrinters.isEmpty()) {
+        val firstPrinter = state.firstPrinterSuggestion
+        if (settings.savedPrinters.isEmpty() && firstPrinter != null) {
+            FirstPrinterSuggestionCard(firstPrinter, onUse = onUseFirstPrinter, onNotNow = onDismissFirstPrinter)
+        } else if (settings.savedPrinters.isEmpty()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    "No printers saved yet. Add a template below or tap a paired Bluetooth / USB printer to add it automatically.",
+                    "No printers saved yet. Add a template below or tap a paired Bluetooth / USB printer to add it.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(12.dp)
                 )

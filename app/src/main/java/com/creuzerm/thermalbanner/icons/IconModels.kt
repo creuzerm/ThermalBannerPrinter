@@ -105,6 +105,11 @@ object IconPluginContract {
     const val EXTRA_CONTEXT_TEXT = "com.creuzerm.thermalbanner.extra.CONTEXT_TEXT"
 
     private const val MAX_CONTEXT_TEXT_CHARS = 500
+    private const val MAX_BANNER_CONTEXT_WORDS = 8
+    private const val MAX_BANNER_CONTEXT_CHARS = 80
+    private val BANNER_STOP_WORDS = setOf(
+        "password", "passwords", "passcode", "pw", "pin", "wifi", "wi-fi", "ssid", "login"
+    )
     private val GENERIC_MEDIA_FILENAME_REGEX = Regex(
         "^(img|pxl|dsc|screenshot|scan|vid|mov|whatsapp|signal|image|photo|doc)[\\s_\\-0-9]*$",
         RegexOption.IGNORE_CASE
@@ -154,8 +159,24 @@ object IconPluginContract {
         }
     }
 
-    fun extractBannerContextText(rawText: String?): String? =
-        rawText?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_CONTEXT_TEXT_CHARS)
+    /**
+     * A few words of banner or note text for an icon plugin to search with, never the whole message (T-34): only the
+     * first line, nothing from a word like "password" or "Wi-Fi" onward, and no word holding a digit, "@" or a link,
+     * so phone numbers, house numbers, emails, codes and web addresses stay behind. At most 8 words and 80 characters.
+     */
+    fun extractBannerContextText(rawText: String?): String? {
+        val firstLine = rawText?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: return null
+        val kept = mutableListOf<String>()
+        for (word in firstLine.split(Regex("\\s+"))) {
+            val bare = word.trim { !it.isLetterOrDigit() }.lowercase()
+            if (bare in BANNER_STOP_WORDS) break
+            if (word.any { it.isDigit() } || '@' in word || "://" in word || word.lowercase().startsWith("www.")) continue
+            if (word.none { it.isLetter() }) continue
+            kept += word
+            if (kept.size == MAX_BANNER_CONTEXT_WORDS) break
+        }
+        return kept.joinToString(" ").take(MAX_BANNER_CONTEXT_CHARS).trim().takeIf { it.isNotEmpty() }
+    }
 
     fun extractLabelContextText(templateName: String, title: String?, subtitle: String?): String? {
         return when (templateName.trim().uppercase()) {

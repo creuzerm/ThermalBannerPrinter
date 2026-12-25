@@ -167,6 +167,38 @@ data class LabelMakerState(
     val estimatedBytes: Long = 0L
 )
 
+/** A printer found while none is saved. It is offered, not saved, until the user says to use it (D-10). */
+sealed class FirstPrinterSuggestion {
+    abstract val name: String
+    abstract val key: String
+
+    data class Bluetooth(val device: BtDeviceItem) : FirstPrinterSuggestion() {
+        override val name: String get() = device.name
+        override val key: String get() = "bt:${device.address}"
+    }
+
+    data class Usb(val device: UsbPrinterDevice) : FirstPrinterSuggestion() {
+        override val name: String get() = device.name
+        override val key: String get() = "usb:${device.vendorId}:${device.productId}"
+    }
+}
+
+/**
+ * The printer to offer when none is saved: the first paired device that looks like a printer, else the first USB
+ * printer, skipping any the user already turned down with "Not now".
+ */
+fun suggestFirstPrinter(
+    hasSavedPrinters: Boolean,
+    paired: List<BtDeviceItem>,
+    usb: List<UsbPrinterDevice>,
+    dismissedKeys: Set<String>
+): FirstPrinterSuggestion? {
+    if (hasSavedPrinters) return null
+    paired.filter { it.isLikelyPrinter }.map { FirstPrinterSuggestion.Bluetooth(it) }
+        .firstOrNull { it.key !in dismissedKeys }?.let { return it }
+    return usb.map { FirstPrinterSuggestion.Usb(it) }.firstOrNull { it.key !in dismissedKeys }
+}
+
 data class MainUiState(
     val settings: DriverSettings = DriverSettings(),
     val hasBtPermissions: Boolean = false,
@@ -187,7 +219,8 @@ data class MainUiState(
     val printStatus: PrintStatus = PrintStatus(),
     val logs: List<String> = emptyList(),
     val installedIconPlugins: List<IconPluginInfo> = emptyList(),
-    val iconStatusMessage: String? = null
+    val iconStatusMessage: String? = null,
+    val firstPrinterSuggestion: FirstPrinterSuggestion? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -200,6 +233,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val usbTransport get() = printHost.usbTransport
 
     private val initialSettings = prefs.load()
+    /**
+     * Printers the user answered "Not now" for, so the same one isn't offered again while the app is open. Declared
+     * before `init`, which already calls [refreshPermissionsAndDevices].
+     */
+    private val dismissedFirstPrinterKeys = mutableSetOf<String>()
+
     private val _uiState = MutableStateFlow(
         MainUiState(
             settings = initialSettings,
@@ -248,6 +287,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
+    /** The user chose to use the printer that was found; it is saved the same way as tapping it in the list. */
+    fun acceptFirstPrinterSuggestion() {
+        val suggestion = _uiState.value.firstPrinterSuggestion ?: return
+        _uiState.update { it.copy(firstPrinterSuggestion = null) }
+        when (suggestion) {
+            is FirstPrinterSuggestion.Bluetooth -> addOrSelectBluetoothDevice(suggestion.device)
+            is FirstPrinterSuggestion.Usb -> addOrSelectUsbDevice(suggestion.device)
+        }
+    }
+
+    fun dismissFirstPrinterSuggestion() {
+        val suggestion = _uiState.value.firstPrinterSuggestion ?: return
+        dismissedFirstPrinterKeys += suggestion.key
+        _uiState.update { it.copy(firstPrinterSuggestion = null) }
+    }
+
     fun refreshPermissionsAndDevices() {
         val hasPerm = transport.hasConnectPermission() && transport.hasScanPermission()
         val btEnabled = transport.isBluetoothEnabled()
@@ -255,47 +310,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val usbList = usbTransport.listUsbPrinters()
 
         _uiState.update { current ->
-            var updatedSettings = current.settings
-            if (updatedSettings.savedPrinters.isEmpty()) {
-                val autoPickBt = paired.firstOrNull { it.isLikelyPrinter }
-                if (autoPickBt != null) {
-                    val family = autoPickBt.detectedProtocol ?: ProtocolFamily.ESC_POS_RASTER
-                    val created = SavedPrinterProfile(
-                        name = autoPickBt.name,
-                        protocolFamily = family,
-                        transportMode = TransportMode.AUTO,
-                        bluetoothMac = autoPickBt.address,
-                        bluetoothDeviceName = autoPickBt.name
-                    )
-                    updatedSettings = updatedSettings.copy(
-                        savedPrinters = listOf(created),
-                        activePrinterId = created.id,
-                        printerMac = created.bluetoothMac,
-                        printerName = created.name
-                    )
-                    prefs.save(updatedSettings)
-                } else if (usbList.isNotEmpty()) {
-                    val firstUsb = usbList.first()
-                    val family = DriverRegistry.detectProtocolForUsb(firstUsb.name, firstUsb.vendorId)
-                    val created = SavedPrinterProfile(
-                        name = firstUsb.name,
-                        protocolFamily = family,
-                        transportMode = TransportMode.USB_OTG,
-                        usbDeviceId = firstUsb.deviceId,
-                        usbVendorId = firstUsb.vendorId,
-                        usbProductId = firstUsb.productId,
-                        usbDeviceName = firstUsb.name
-                    )
-                    updatedSettings = updatedSettings.copy(
-                        savedPrinters = listOf(created),
-                        activePrinterId = created.id,
-                        selectedUsbDeviceId = firstUsb.deviceId
-                    )
-                    prefs.save(updatedSettings)
-                }
-            }
             current.copy(
-                settings = updatedSettings,
+                firstPrinterSuggestion = suggestFirstPrinter(
+                    hasSavedPrinters = current.settings.savedPrinters.isNotEmpty(),
+                    paired = paired,
+                    usb = usbList,
+                    dismissedKeys = dismissedFirstPrinterKeys
+                ),
                 hasBtPermissions = hasPerm,
                 isBluetoothEnabled = btEnabled,
                 devices = paired,
