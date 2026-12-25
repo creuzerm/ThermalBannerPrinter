@@ -244,7 +244,7 @@ class IconPluginAndLayoutTddTest {
     }
 
     @Test
-    fun contextTextExtractors_preserveBannerTextAndProtectSensitiveFields() {
+    fun contextTextExtractors_trimBannerTextAndProtectSensitiveFields() {
         val bullets = """
             • Don't add to the population (no unplanned pregnancies)
             • Don't subtract from the population (no deaths or losing body parts)
@@ -252,11 +252,12 @@ class IconPluginAndLayoutTddTest {
             • If you do end up in jail, establish dominance quickly (and remember the judge isn't in until Monday)
         """.trimIndent()
         val extracted = IconPluginContract.extractBannerContextText("  $bullets  ")
-        assertEquals(bullets, extracted)
+        // T-34: a few words from the first line only, never the whole text.
+        assertEquals("Don't add to the population (no unplanned pregnancies)", extracted)
         assertNull(IconPluginContract.extractBannerContextText("   \n  "))
 
         val longText = "a".repeat(650)
-        assertEquals(500, IconPluginContract.extractBannerContextText(longText)?.length)
+        assertEquals(80, IconPluginContract.extractBannerContextText(longText)?.length)
 
         assertEquals(
             "GARAGE BIN #04 - Holiday Lights & Extension Cords",

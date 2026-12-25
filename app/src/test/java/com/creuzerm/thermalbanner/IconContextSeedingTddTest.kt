@@ -11,7 +11,7 @@ import org.junit.Test
 class IconContextSeedingTddTest {
 
     @Test
-    fun extractBannerContextText_handlesSimpleMultilineBlankAndLengthCap() {
+    fun extractBannerContextText_sendsOnlyAFewSafeWordsFromTheFirstLine() {
         assertNull(IconPluginContract.extractBannerContextText(null))
         assertNull(IconPluginContract.extractBannerContextText(""))
         assertNull(IconPluginContract.extractBannerContextText("   \n\t  "))
@@ -21,16 +21,26 @@ class IconContextSeedingTddTest {
             IconPluginContract.extractBannerContextText("  HAPPY BIRTHDAY! \n")
         )
 
-        val multiline = "• Rule 1: Stay safe\n• Rule 2: Have fun"
-        assertEquals(multiline, IconPluginContract.extractBannerContextText("\n$multiline  "))
+        // T-34: only the first line, and no word with a digit.
+        assertEquals("Rule Stay safe", IconPluginContract.extractBannerContextText("\n• Rule 1: Stay safe\n• Rule 2: Have fun  "))
 
-        val exact500 = "x".repeat(500)
-        assertEquals(exact500, IconPluginContract.extractBannerContextText(exact500))
+        // House numbers, phone numbers, emails and links stay behind.
+        assertEquals("Party at Maple St, call", IconPluginContract.extractBannerContextText("Party at 123 Maple St, call 555-0100"))
+        assertEquals("email me at or visit", IconPluginContract.extractBannerContextText("email me at a@b.com or visit https://x.y"))
 
-        val over500 = "y".repeat(640)
-        val capped = IconPluginContract.extractBannerContextText(over500)
-        assertNotNull(capped)
-        assertEquals(500, capped!!.length)
+        // Nothing from a password or Wi-Fi word onward.
+        assertEquals("Guest", IconPluginContract.extractBannerContextText("Guest Wi-Fi: CorrectHorse99"))
+        val withPassword = IconPluginContract.extractBannerContextText("Welcome home the password is hunter two")
+        assertEquals("Welcome home the", withPassword)
+        assertFalse(withPassword!!.contains("hunter"))
+        assertNull(IconPluginContract.extractBannerContextText("PIN 4821"))
+
+        // At most 8 words and 80 characters.
+        assertEquals(
+            "Grand Opening Sale This Weekend Only Everything Must",
+            IconPluginContract.extractBannerContextText("Grand Opening Sale This Weekend Only Everything Must Go Now")
+        )
+        assertEquals(80, IconPluginContract.extractBannerContextText("y".repeat(640))!!.length)
     }
 
     @Test

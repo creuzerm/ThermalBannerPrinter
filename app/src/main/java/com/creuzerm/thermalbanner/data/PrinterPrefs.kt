@@ -137,7 +137,6 @@ data class SavedPrinterProfile(
     val idleDisconnectMinutes: Int = 3,
     val autoCutMode: AutoCutMode = protocolFamily.defaultAutoCut,
     val bitOrderOverride: BitOrder? = null,
-    val bleCharUuidHint: String? = null,
     val darkness: Darkness = Darkness.DEFAULT,
     val ditherMode: DitherMode = DitherMode.FLOYD_STEINBERG,
     val blockMode: BlockMode = protocolFamily.defaultBlockMode,
@@ -172,11 +171,9 @@ data class SavedPrinterProfile(
     val effectiveRollWidthInches: Float
         get() = activeRollWidthDots.coerceAtLeast(64) / dpi.coerceIn(72, 600).toFloat()
 
+    /** The protocol's own Bluetooth LE write hints. The per-printer hint was removed on 2026-12-25 (T-35); an old saved value is ignored. */
     val bleCharHints: List<String>
-        get() = buildList {
-            bleCharUuidHint?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()) }
-            addAll(protocolFamily.defaultBleCharHints)
-        }.distinct()
+        get() = protocolFamily.defaultBleCharHints.distinct()
 
     val driver: ThermalProtocolDriver
         get() = DriverRegistry.driverFor(protocolFamily)
@@ -228,7 +225,6 @@ data class SavedPrinterProfile(
                         put("idleDisconnectMinutes", p.idleDisconnectMinutes)
                         put("autoCutMode", p.autoCutMode.name)
                         put("bitOrderOverride", p.bitOrderOverride?.name ?: JSONObject.NULL)
-                        put("bleCharUuidHint", p.bleCharUuidHint ?: JSONObject.NULL)
                         put("darkness", p.darkness.name)
                         put("ditherMode", p.ditherMode.name)
                         put("blockMode", p.blockMode.name)
@@ -291,7 +287,6 @@ data class SavedPrinterProfile(
                                     bitOrderOverride = o.optString("bitOrderOverride", "").takeIf { it.isNotBlank() && it != "null" }?.let { rawOrder ->
                                         runCatching { BitOrder.valueOf(rawOrder) }.getOrNull()
                                     },
-                                    bleCharUuidHint = o.optString("bleCharUuidHint", "").takeIf { it.isNotBlank() && it != "null" },
                                     darkness = runCatching { Darkness.valueOf(o.optString("darkness")) }
                                         .getOrDefault(Darkness.DEFAULT),
                                     ditherMode = runCatching { DitherMode.valueOf(o.optString("ditherMode")) }

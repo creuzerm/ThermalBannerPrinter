@@ -1,11 +1,15 @@
 package com.creuzerm.thermalbanner
 
+import com.creuzerm.thermalbanner.bluetooth.BtDeviceItem
 import com.creuzerm.thermalbanner.data.CustomMediaPreset
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.printservice.StagedPrintJob
 import com.creuzerm.thermalbanner.printservice.stagedJobIdForPrint
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.ui.FirstPrinterSuggestion
+import com.creuzerm.thermalbanner.ui.suggestFirstPrinter
+import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Checks for the TODO items finished on 2026-12-25 (T-31, T-32, T-33, T-36). */
+/** Checks for the TODO items finished on 2026-12-25 (T-31, T-32, T-33, T-36, D-10). */
 class TodoCleanupTest {
 
     @Test
@@ -106,5 +110,23 @@ class TodoCleanupTest {
         assertNull("another PDF", stagedJobIdForPrint(staged, "/cache/staged_media/other.pdf"))
         assertNull("a picture from another app", stagedJobIdForPrint(staged, null))
         assertNull("no waiting job", stagedJobIdForPrint(null, "/cache/staged_media/print_job_7.pdf"))
+    }
+
+    @Test
+    fun aFoundPrinter_isOfferedNotSaved() {
+        // D-10: the first likely printer is offered; "Not now" skips it.
+        val headphones = BtDeviceItem("Soundcore Life Q30", "AA:00", isPaired = true, detectedProtocol = null)
+        val printer = BtDeviceItem("M832D-1234", "BB:11", isPaired = true, detectedProtocol = ProtocolFamily.PHOMEMO_M832)
+        val usb = UsbPrinterDevice(deviceId = 7, name = "USB Printer", vendorId = 0x0416, productId = 0x5011, hasPermission = false)
+
+        val offered = suggestFirstPrinter(hasSavedPrinters = false, paired = listOf(headphones, printer), usb = listOf(usb), dismissedKeys = emptySet())
+        assertEquals(FirstPrinterSuggestion.Bluetooth(printer), offered)
+
+        val afterNotNow = suggestFirstPrinter(false, listOf(headphones, printer), listOf(usb), dismissedKeys = setOf(offered!!.key))
+        assertEquals(FirstPrinterSuggestion.Usb(usb), afterNotNow)
+        assertNull(suggestFirstPrinter(false, listOf(printer), listOf(usb), setOf(offered.key, afterNotNow!!.key)))
+
+        assertNull("never once a printer is saved", suggestFirstPrinter(true, listOf(printer), listOf(usb), emptySet()))
+        assertNull("headphones are not offered", suggestFirstPrinter(false, listOf(headphones), emptyList(), emptySet()))
     }
 }

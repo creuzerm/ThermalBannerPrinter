@@ -13,7 +13,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | ID | Item |
 | :--- | :--- |
 | **T-1** | Record the exact models tested: a couple of Core Innovations printers and one Phomemo the owner recalls as about "835M" (check the label). Also record whether each used Classic Bluetooth or BLE, and whether USB has been tried (PRD section 7). |
-| **T-9** | Confirm or change the **Proposed** decisions D-2, D-4 to D-6, and D-8 to D-10 (PRD section 10), and the priorities (PRD section 11). |
+| **T-9** | Confirm or change the **Proposed** decisions D-2, D-4 to D-6, D-8 and D-9 (PRD section 10), and the priorities (PRD section 11). |
 | **T-27** | Turn on Dependabot alerts and security updates (Settings → Code security). They are off, so nothing warns about known problems in the libraries the app uses. |
 | **T-39** | Protect `main` on GitHub: require a pull request and passing CI, and block force pushes. It has no protection today. |
 
@@ -23,8 +23,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | :--- | :--- | :--- | :--- |
 | **T-3** | Key `ThermalPrintJobBridge` by job ID so a second job cannot cancel or receive progress from the first; make cancelling from Android stop the active print; add a visible queue. | PRINT-5, ENG-6 | — |
 | **T-4** | Save full settings (crop, tiles, tone, length, icons, custom size) in history so reprints match; handle missing source files. Until then `reprintHistoryEntry` keeps the crop, tiles, tone, and `selectedCustomPresetId` that are on screen, so a reprint can use the wrong label size. | HIST-2, HIST-3 | — |
-| **T-32** | Stop treating other USB devices as printers: `ThermalUsbTransport.KNOWN_VIDS` accepts any device with those vendor IDs, including common chip makers' IDs. (The Bluetooth name match was tightened on 2026-12-25.) The first match is saved by itself; see D-10. | UX-3, UX-8 | — |
-| **T-34** | Banner and note text goes to icon plugins unfiltered. Ask first, send less, or change the promise. Start: `IconPluginContract.extractBannerContextText`. | ICON-2 | — |
+| **T-32** | Stop treating other USB devices as printers: `ThermalUsbTransport.KNOWN_VIDS` accepts any device with those vendor IDs, including common chip makers' IDs. (The Bluetooth name match was tightened on 2026-12-25.) A found printer is now offered, not saved by itself (D-10), so this matters less. | UX-3, UX-8 | — |
 
 ## Next: planned experience
 
@@ -41,7 +40,6 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
 | **T-19** | History records a job before checking that it can start, so prints that never ran are listed. Moving `recordHistory` after the checks is simple, but four existing tests rely on the old order with no printer linked; they need the fake printer socket from `PrintSurvivesClosingAppTest` first. | HIST-1 | — |
-| **T-35** | `bleCharUuidHint` is stored and used, but no screen sets it, although the PRD asks for help on it. Add the control to Advanced Mode or remove the setting. | ENG-1 | — |
 
 ## Maintenance
 
@@ -53,6 +51,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | **T-23** | Split `ThermalBannerApp.kt` (3,100+ lines) by tab and `MainViewModel.kt` (2,300+) by responsibility. Claim this alone: it conflicts with most other work. | — | — |
 
 ## Done
+- 2026-12-25 (`claude`): With the owner's OK: a printer found while none is saved is offered with **Use this printer** and **Not now** instead of being saved by itself (D-10, `suggestFirstPrinter`); banner and note text sent to icon add-ons is cut to a few safe words from the first line (T-34); the unused per-printer Bluetooth LE hint setting is removed and an old saved value is ignored (T-35). Covered by `TodoCleanupTest`, `IconContextSeedingTddTest` and `IconPluginAndLayoutTddTest`. Not tried on a phone or printer.
 - 2026-12-25 (`claude`): Printing a different picture or PDF while an Android job waits no longer marks that job as printed; only a print of the job's own file is linked to it (T-31, `stagedJobIdForPrint`, covered by `TodoCleanupTest`). Not tried on a phone or printer.
 - 2026-12-25 (`claude`): Bluetooth names match printers only by whole word or model code, so "Soundcore", "Catalina" and "Starlink" no longer count (Bluetooth half of T-32). One damaged saved printer or custom size is skipped instead of emptying the list (T-33). The app's USB setup uses `DriverRegistry.detectProtocolForUsb` (T-36). `release.yml` refuses a tag that already has a release unless **Replace existing** is ticked (T-38). `TodoCleanupTest` covers the first three. GitHub Actions are pinned to full commit SHAs with the version in a comment, which Dependabot keeps current (T-28). Not tried on a phone or printer.
 

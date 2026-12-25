@@ -78,7 +78,9 @@ fun EasyPrinterTab(
     onReprint: (PrintHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
     onSetSystemPrintLength: (SystemPrintLengthMode) -> Unit,
-    onSetAdvancedMode: (Boolean) -> Unit
+    onSetAdvancedMode: (Boolean) -> Unit,
+    onUseFirstPrinter: () -> Unit = {},
+    onDismissFirstPrinter: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings = state.settings
@@ -127,7 +129,12 @@ fun EasyPrinterTab(
 
             HelpOptionLabel("Saved Printers", HelpTopicId.PRINTER_SAVED_FLEET, showHelpHints)
             if (settings.savedPrinters.isEmpty()) {
-                Text("No printers yet. Find one below to get started.", style = MaterialTheme.typography.bodyMedium)
+                val suggestion = state.firstPrinterSuggestion
+                if (suggestion != null) {
+                    FirstPrinterSuggestionCard(suggestion, onUse = onUseFirstPrinter, onNotNow = onDismissFirstPrinter)
+                } else {
+                    Text("No printers yet. Find one below to get started.", style = MaterialTheme.typography.bodyMedium)
+                }
             }
             settings.savedPrinters.forEach { profile ->
                 ChoiceCard(
@@ -326,6 +333,28 @@ fun EasyPrinterTab(
 }
 
 /** Printer tab button for switching Bluetooth on. Hidden while the message bar at the top already offers the same thing. */
+/** Offers the printer that was found instead of saving it silently (D-10). Shown only while no printer is saved. */
+@Composable
+fun FirstPrinterSuggestionCard(
+    suggestion: FirstPrinterSuggestion,
+    onUse: () -> Unit,
+    onNotNow: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Found a printer: ${suggestion.name}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Do you want to use it?", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onUse) { Text("Use this printer") }
+                TextButton(onClick = onNotNow) { Text("Not now") }
+            }
+        }
+    }
+}
+
 @Composable
 fun TurnOnBluetoothButton(statusMessage: String, onTurnOnBluetooth: () -> Unit) {
     if (MainViewModel.isBluetoothOffMessage(statusMessage)) return
