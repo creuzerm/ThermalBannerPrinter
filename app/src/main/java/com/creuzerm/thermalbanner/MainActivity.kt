@@ -1,10 +1,13 @@
 package com.creuzerm.thermalbanner
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,10 +29,27 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private var pendingIconTarget: IconPickerTarget = IconPickerTarget.TEXT_BANNER_LEFT
 
+    /** Set while the permission question is up because the user tapped "Turn on Bluetooth". */
+    private var turnOnBluetoothAfterPermission = false
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         viewModel.refreshPermissionsAndDevices()
+        if (turnOnBluetoothAfterPermission) {
+            turnOnBluetoothAfterPermission = false
+            if (viewModel.transport.hasConnectPermission()) {
+                askToTurnOnBluetooth()
+            } else {
+                viewModel.reportBluetoothPermissionRefused()
+            }
+        }
+    }
+
+    private val turnOnBluetoothLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.onTurnOnBluetoothAnswered()
     }
 
     private val pickImageLauncher = registerForActivityResult(
@@ -96,6 +116,8 @@ class MainActivity : ComponentActivity() {
             permissionLauncher.launch(ThermalBluetoothTransport.requiredPermissions())
         }
 
+        turnOnBluetoothAfterPermission = savedInstanceState?.getBoolean(STATE_TURN_ON_BLUETOOTH) == true
+
         setContent {
             ThermalBannerApp(
                 viewModel = viewModel,
@@ -103,6 +125,7 @@ class MainActivity : ComponentActivity() {
                 onRequestBtPermissions = {
                     permissionLauncher.launch(ThermalBluetoothTransport.requiredPermissions())
                 },
+                onTurnOnBluetooth = ::turnOnBluetooth,
                 onPickImage = { pickImageLauncher.launch(arrayOf("image/*")) },
                 onPickPdf = { pickPdfLauncher.launch(arrayOf("application/pdf")) },
                 onPickLocalIcon = { target ->
@@ -144,6 +167,29 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_TURN_ON_BLUETOOTH, turnOnBluetoothAfterPermission)
+    }
+
+    /** Android 12+ refuses the "turn on Bluetooth" question without the Bluetooth permission, so ask for that first. */
+    private fun turnOnBluetooth() {
+        if (viewModel.transport.hasConnectPermission()) {
+            askToTurnOnBluetooth()
+        } else {
+            turnOnBluetoothAfterPermission = true
+            permissionLauncher.launch(ThermalBluetoothTransport.requiredPermissions())
+        }
+    }
+
+    /** Shows Android's own question; if this device has none, opens its Bluetooth settings instead. */
+    @SuppressLint("MissingPermission") // Checked by the callers; a refusal in between is caught below.
+    private fun askToTurnOnBluetooth() {
+        runCatching { turnOnBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+            .recoverCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            .onFailure { viewModel.onTurnOnBluetoothAnswered() }
     }
 
     override fun onResume() {
@@ -211,5 +257,9 @@ class MainActivity : ComponentActivity() {
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         }.getOrNull()
+    }
+
+    private companion object {
+        const val STATE_TURN_ON_BLUETOOTH = "turn_on_bluetooth_after_permission"
     }
 }

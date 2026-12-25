@@ -19,7 +19,9 @@ data class StagedPrintJob(
     val fallbackUsbDeviceId: Int?,
     val mediaSizeId: String?,
     val copies: Int,
-    val createdAtMs: Long
+    val createdAtMs: Long,
+    /** Pages in [pdfFile], or 0 when it could not be counted. */
+    val pageCount: Int = 0
 )
 
 /**
@@ -42,7 +44,8 @@ object ThermalPrintJobBridge {
         fallbackMac: String?,
         fallbackUsbDeviceId: Int?,
         mediaSizeId: String?,
-        copies: Int
+        copies: Int,
+        pageCount: Int = 0
     ) {
         val prev = activePrintJob
         if (prev != null && prev.id != printJob.id) {
@@ -53,17 +56,25 @@ object ThermalPrintJobBridge {
             }
         }
         activePrintJob = printJob
-        _stagedJob.value = StagedPrintJob(
-            jobId = printJob.id.toString(),
-            label = label,
-            pdfFile = pdfFile,
-            targetProfileId = targetProfileId,
-            fallbackMac = fallbackMac,
-            fallbackUsbDeviceId = fallbackUsbDeviceId,
-            mediaSizeId = mediaSizeId,
-            copies = copies,
-            createdAtMs = System.currentTimeMillis()
+        publish(
+            StagedPrintJob(
+                jobId = printJob.id.toString(),
+                label = label,
+                pdfFile = pdfFile,
+                targetProfileId = targetProfileId,
+                fallbackMac = fallbackMac,
+                fallbackUsbDeviceId = fallbackUsbDeviceId,
+                mediaSizeId = mediaSizeId,
+                copies = copies,
+                createdAtMs = System.currentTimeMillis(),
+                pageCount = pageCount
+            )
         )
+    }
+
+    /** Hands a buffered job to the screen. Separate from [register] so tests can do it without Android's [PrintJob]. */
+    internal fun publish(staged: StagedPrintJob) {
+        _stagedJob.value = staged
     }
 
     fun updateProgress(fraction: Float) {

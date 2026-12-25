@@ -109,6 +109,7 @@ import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.icons.IconPickerTarget
 import com.creuzerm.thermalbanner.render.ImageToneAnalyzer
 import com.creuzerm.thermalbanner.icons.IconPluginInfo
+import com.creuzerm.thermalbanner.printservice.StagedPrintJob
 import com.creuzerm.thermalbanner.protocol.AutoCutMode
 import com.creuzerm.thermalbanner.protocol.BitOrder
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
@@ -120,14 +121,19 @@ import com.creuzerm.thermalbanner.render.BannerFont
 import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.FitMode
 import com.creuzerm.thermalbanner.render.LabelTemplate
+import com.creuzerm.thermalbanner.render.MAX_BANNER_STRIPS
 import com.creuzerm.thermalbanner.render.ManualCropRect
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.TextNoteAlignment
 import com.creuzerm.thermalbanner.render.TextNoteLayoutHelper
 import com.creuzerm.thermalbanner.render.TextPrintMode
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
+import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
+import com.creuzerm.thermalbanner.render.pickedBannerLengthFeet
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private val AppColorScheme = lightColorScheme(
@@ -157,6 +163,7 @@ fun ThermalBannerApp(
     viewModel: MainViewModel,
     initialTab: Int = 0,
     onRequestBtPermissions: () -> Unit,
+    onTurnOnBluetooth: () -> Unit,
     onPickImage: () -> Unit,
     onPickPdf: () -> Unit,
     onPickLocalIcon: (IconPickerTarget) -> Unit,
@@ -418,7 +425,11 @@ fun ThermalBannerApp(
                         onCancel = { viewModel.cancelPrint() }
                     )
                 } else {
-                    StatusMessageBar(state.printStatus.message, onDismiss = viewModel::dismissStatusMessage)
+                    StatusMessageBar(
+                        state.printStatus.message,
+                        onTurnOnBluetooth = onTurnOnBluetooth,
+                        onDismiss = viewModel::dismissStatusMessage
+                    )
                 }
 
                 when (currentTab) {
@@ -456,6 +467,7 @@ fun ThermalBannerApp(
                         onRemoveOverlay = viewModel::removeOverlayFromMedia,
                         onOpenAddOns = { showIconAddOnsDialog = true },
                         onCancelStagedJob = viewModel::cancelStagedPrintJob,
+                        onUsePickedLength = viewModel::setStagedJobToPickedLength,
                         onPrint = viewModel::printMediaBanner,
                         onGoToPrinter = { selectedTab = 3 }
                     )
@@ -479,6 +491,7 @@ fun ThermalBannerApp(
                             onOpenAppGuide = { showNavigationGuide = true },
                             onRefresh = { viewModel.refreshPermissionsAndDevices() },
                             onScan = { viewModel.startScan() },
+                            onTurnOnBluetooth = onTurnOnBluetooth,
                             onSelectSavedPrinter = viewModel::selectActivePrinter,
                             onAddPrinterTemplate = viewModel::addPrinterFromTemplate,
                             onDeleteSavedPrinter = viewModel::deleteSavedPrinter,
@@ -502,6 +515,7 @@ fun ThermalBannerApp(
                             showHelpHints = state.settings.showHelpHints,
                             onOpenAppGuide = { showNavigationGuide = true },
                             onScan = { viewModel.startScan() },
+                            onTurnOnBluetooth = onTurnOnBluetooth,
                             onRefresh = { viewModel.refreshPermissionsAndDevices() },
                             onSelectSavedPrinter = viewModel::selectActivePrinter,
                             onAddPrinterTemplate = viewModel::addPrinterFromTemplate,
@@ -516,6 +530,7 @@ fun ThermalBannerApp(
                             onRequestBtPermissions = onRequestBtPermissions,
                             onReprint = viewModel::reprintHistoryEntry,
                             onClearHistory = viewModel::clearHistory,
+                            onSetSystemPrintLength = viewModel::setSystemPrintLengthMode,
                             onSetAdvancedMode = viewModel::setAdvancedMode
                         )
                     }
@@ -525,6 +540,7 @@ fun ThermalBannerApp(
                         onSetShowHelpHints = viewModel::setShowHelpHints,
                         onSetAdvancedMode = viewModel::setAdvancedMode,
                         onOpenAppGuide = { showNavigationGuide = true },
+                        onSetSystemPrintLength = viewModel::setSystemPrintLengthMode,
                         onUpdateSettings = viewModel::updateSettings,
                         onUpdateActivePrinter = viewModel::updateActivePrinter,
                         onAddCustomPreset = viewModel::addCustomPreset,
@@ -567,12 +583,15 @@ private fun PermissionBanner(onRequest: () -> Unit) {
 }
 
 @Composable
-private fun StatusMessageBar(message: String, onDismiss: () -> Unit) {
+private fun StatusMessageBar(message: String, onTurnOnBluetooth: () -> Unit, onDismiss: () -> Unit) {
     val text = if (LocalEasyMode.current) EasyLabels.idleMessage(message) else message.takeIf { it != "Ready" }
     if (text == null) return
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+            if (MainViewModel.isBluetoothOffMessage(message)) {
+                TextButton(onClick = onTurnOnBluetooth) { Text("Turn on") }
+            }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Rounded.Close, contentDescription = "Hide this message")
             }
@@ -871,15 +890,11 @@ private fun TextBannerTab(
                     showHelpHints = showHelpHints
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        1 to "1× (${String.format(Locale.US, "%.1f\"", rollWInches)})",
-                        2 to "2× (${String.format(Locale.US, "%.1f\"", rollWInches * 2f)})",
-                        3 to "3× (${String.format(Locale.US, "%.1f\"", rollWInches * 3f)})"
-                    ).forEach { (tiles, label) ->
+                    for (tiles in 1..MAX_BANNER_STRIPS) {
                         FilterChip(
                             selected = cfg.verticalTiles == tiles,
                             onClick = { onUpdateText { it.copy(verticalTiles = tiles, tileIndex = 0) } },
-                            label = { Text(label) }
+                            label = { Text("$tiles× (${String.format(Locale.US, "%.1f\"", rollWInches * tiles)})") }
                         )
                     }
                 }
@@ -901,6 +916,12 @@ private fun TextBannerTab(
                                 label = { Text("Strip ${t + 1}") }
                             )
                         }
+                    }
+                    if (textState.printAllTiles && textState.lengthFeet > 0f) {
+                        Text(
+                            String.format(Locale.US, "Uses about %.0f ft of paper in all.", ceil(textState.lengthFeet * cfg.verticalTiles)),
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
 
@@ -1094,7 +1115,7 @@ private fun TextBannerTab(
                 } else if (isNoteMode) {
                     "Print note (${TextNoteLayoutHelper.formatScrollLengthLabel(textState.lengthFeet)})"
                 } else {
-                    val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) ", ${cfg.verticalTiles} strips" else ""
+                    val suffix = if (cfg.verticalTiles > 1 && textState.printAllTiles) " each, ${cfg.verticalTiles} strips" else ""
                     "Print banner (${String.format(Locale.US, "%.1f ft", textState.lengthFeet)}$suffix)"
                 },
                 onPrint = onPrint,
@@ -1155,6 +1176,7 @@ private fun MediaBannerTab(
     onRemoveOverlay: (String) -> Unit,
     onOpenAddOns: () -> Unit,
     onCancelStagedJob: () -> Unit,
+    onUsePickedLength: (Boolean) -> Unit,
     onPrint: () -> Unit,
     onGoToPrinter: () -> Unit
 ) {
@@ -1207,6 +1229,7 @@ private fun MediaBannerTab(
                             },
                             style = MaterialTheme.typography.bodySmall
                         )
+                        PickedLengthNote(staged, media, onUsePickedLength)
                         OutlinedButton(
                             onClick = onCancelStagedJob,
                             modifier = Modifier.fillMaxWidth()
@@ -1347,7 +1370,7 @@ private fun MediaBannerTab(
                                         "• Prints each selected PDF page onto its own fan-fold sheet with Black-Mark (0x26) or Plain Pad.\n" +
                                             "• Supports Page Range (e.g. 1-3) and Reverse Order so Page 1 lands on top."
                                     M832Protocol.MediaCategory.BANNER ->
-                                        "• Wide landscape images auto-rotate 90° and optionally tile into 2× or 3× mega-banners.\n" +
+                                        "• Wide landscape images auto-rotate 90° and optionally tile into 2×, 3×, or 4× mega-banners.\n" +
                                             "• Multi-page PDFs stitch seamlessly with excess page margins trimmed."
                                 },
                                 style = MaterialTheme.typography.bodyMedium
@@ -1919,6 +1942,35 @@ private fun MediaBannerTab(
     )
 }
 
+/** Says how the banner length picked in Android's Print dialog is being used, with one tap to change it for this job. */
+@Composable
+private fun PickedLengthNote(staged: StagedPrintJob, media: MediaSelectionState, onUsePickedLength: (Boolean) -> Unit) {
+    val pickedFeet = pickedBannerLengthFeet(parseSystemMediaSizeId(staged.mediaSizeId)) ?: return
+    if (media.printMode != M832Protocol.MediaCategory.BANNER || media.lengthFeet <= 0f) return
+    val picked = TextNoteLayoutHelper.formatScrollLengthLabel(pickedFeet)
+    val actual = TextNoteLayoutHelper.formatScrollLengthLabel(media.lengthFeet)
+    if (media.autoLength) {
+        if (staged.pageCount > 1) {
+            Text(
+                "All ${staged.pageCount} pages keep their real shape. Joined up, they print $actual long.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else if (abs(media.lengthFeet - pickedFeet) >= 0.25f) {
+            Text(
+                "You picked $picked, but this will print $actual long to keep its real shape.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            TextButton(onClick = { onUsePickedLength(true) }) { Text("Make it $picked") }
+        }
+    } else if (abs(media.fixedLengthFeet - pickedFeet) < 0.05f) {
+        Text(
+            "This will print $picked long, the length you picked. Check the preview, because it may look stretched.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        TextButton(onClick = { onUsePickedLength(false) }) { Text("Keep its real shape") }
+    }
+}
+
 private fun mediaPrintLabel(media: MediaSelectionState): String {
     if (media.uri == null) return "Choose something to print"
     val total = media.pageCount.coerceAtLeast(1) * media.copies
@@ -2216,6 +2268,7 @@ private fun PrinterTab(
     onOpenAppGuide: () -> Unit,
     onRefresh: () -> Unit,
     onScan: () -> Unit,
+    onTurnOnBluetooth: () -> Unit,
     onSelectSavedPrinter: (String) -> Unit,
     onAddPrinterTemplate: (DriverRegistry.PrinterTemplate) -> Unit,
     onDeleteSavedPrinter: (String) -> Unit,
@@ -2688,6 +2741,7 @@ private fun PrinterTab(
         Text("Bluetooth Devices (Tap to Add or Link)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         if (!state.isBluetoothEnabled) {
             Text("Bluetooth is off. Turn on Bluetooth or plug in USB-C OTG.", color = Color(0xFFB91C1C))
+            TurnOnBluetoothButton(state.printStatus.message, onTurnOnBluetooth)
         }
         if (state.devices.isEmpty()) {
             Text("No Bluetooth devices found. Pair your thermal printer in Android settings or tap Scan.", style = MaterialTheme.typography.bodyMedium)
@@ -2856,6 +2910,7 @@ private fun DriverSettingsTab(
     onSetShowHelpHints: (Boolean) -> Unit,
     onSetAdvancedMode: (Boolean) -> Unit,
     onOpenAppGuide: () -> Unit,
+    onSetSystemPrintLength: (SystemPrintLengthMode) -> Unit,
     onUpdateSettings: ((DriverSettings) -> DriverSettings) -> Unit,
     onUpdateActivePrinter: ((SavedPrinterProfile) -> SavedPrinterProfile) -> Unit,
     onAddCustomPreset: (String, Float, Float, M832Protocol.MediaCategory, M832Protocol.MediaType) -> Unit,
@@ -2904,6 +2959,7 @@ private fun DriverSettingsTab(
                     Spacer(Modifier.width(8.dp))
                     Text("Open Android Print Settings")
                 }
+                SystemPrintLengthSetting(settings.systemPrintLengthMode, showHelpHints, onSetSystemPrintLength)
             }
         }
 
