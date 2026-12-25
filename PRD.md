@@ -155,7 +155,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **BAN-1** | Rotated text banners with fonts, borders, and clean `Solid`, `Hollow Outline`, and `Double Outline` styles (no internal glyph seams); auto or fixed length to `32 ft`. | **Shipped** |
 | **BAN-2** | **Note / Scroll Mode:** upright wrapped text with hanging bullets, adjustable size, alignment, and spacing. | **Shipped** |
 | **BAN-3** | Image and PDF banners with auto-rotation, seamless multi-page stitching, scaling (`25–150%`), and length `0.25–32 ft`. | **Shipped** |
-| **BAN-4** | **Mega-Banner tiling** up to `4×` strips for text, images, and PDFs. | **Partial** (T-14). Text stops at `3×`; images and PDFs reach `4×`. |
+| **BAN-4** | **Mega-Banner tiling** up to `4×` strips for text, images, and PDFs. | **Shipped**. A message too long for `32 ft` is shrunk to fit instead of losing its ends. |
 | **BAN-5** | **Optional cut marks** and registration ticks, with a toggle, for all Mega-Banners. | **Partial** (T-15). Text strips always get small seam ticks every 6"; images and PDFs get none; no toggle. |
 | **BAN-6** | Smart icon slots (left/right bookends with mirror, label badge) and freeform stickers on text banners, notes, labels, and image and PDF banners, accepting sanitized SVG and PNG. Notes use the bookends as top and bottom icons. | **Shipped**. Pictures and PDFs printed as sheets or labels do not take stickers. |
 | **BAN-7** | **Print one strip** of a Mega-Banner, for example to replace a damaged one, or all strips in order. | **Shipped** |
@@ -201,7 +201,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 | **ENG-6** | **Job queue.** One job prints at a time; later jobs wait visibly instead of being ignored. | **Planned** (T-3). One job runs at a time today and an extra in-app print request is ignored. |
 | **ENG-7** | Hardware status on request: battery, paper, cover, heat, and raw hex where supported. | **Shipped** |
 | **ENG-8** | Check status **before** a print and warn on paper-out, cover-open, or overheat, without blocking printers that do not reply. | **Planned** (T-16) |
-| **ENG-9** | Optional cooldown pauses. | **Shipped** for banners. Sheets and labels print without pauses, and the help says so. |
+| **ENG-9** | Optional cooldown pauses. | **Shipped** for banners, counted across strips and copies. Sheets and labels print without pauses, and the help says so. |
 | **ENG-10** | **Feed paper** on request, without printing. | **Shipped** |
 | **ENG-11** | **Cutter and tear-off:** no cut, partial, full, or feed-and-cut where the printer has a cutter, plus an adjustable feed after banners and labels. | **Shipped**; no cutter tested on real hardware |
 | **ENG-12** | **Per-printer print settings:** darkness, dither, roll width, sensor, alignment, block mode, and pacing are saved with each printer. | **Shipped** |

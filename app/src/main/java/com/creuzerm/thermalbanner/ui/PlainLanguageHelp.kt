@@ -119,7 +119,7 @@ object PlainLanguageHelp {
         ),
         HelpTopicId.TEXT_MEGA_BANNER to plain(
             "How tall?",
-            "1× fits on one strip of paper. 2× or 3× prints extra strips that you tape together to make a really tall banner.",
+            "1× fits on one strip of paper. 2×, 3×, or 4× prints extra strips that you tape together to make a really tall banner. Each strip uses more paper.",
             GlossaryTerm.TILING
         ),
         HelpTopicId.TEXT_LETTER_STYLE to plain(

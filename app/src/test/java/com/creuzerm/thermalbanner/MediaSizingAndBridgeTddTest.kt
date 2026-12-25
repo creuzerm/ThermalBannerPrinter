@@ -15,6 +15,8 @@ import com.creuzerm.thermalbanner.render.clampScalePercent
 import com.creuzerm.thermalbanner.render.computeBannerStrokeMetrics
 import com.creuzerm.thermalbanner.render.computeCroppedPixelRect
 import com.creuzerm.thermalbanner.render.computeFittedBounds
+import com.creuzerm.thermalbanner.render.linesSinceRestAfterStrip
+import com.creuzerm.thermalbanner.render.restsBeforeNextStrip
 import com.creuzerm.thermalbanner.render.computeSampleSize
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
@@ -177,6 +179,28 @@ class MediaSizingAndBridgeTddTest {
         assertEquals(listOf(3), computeTileIndices(verticalTiles = 4, printAllTiles = false, tileIndex = 10))
     }
 
+    /** Prints [strips] in order and lists the ones that wait for the printhead first. */
+    private fun restsBefore(strips: List<Int>, every: Int): List<Int> {
+        var sinceRest = 0
+        return strips.withIndex().mapNotNull { (index, lines) ->
+            val rests = restsBeforeNextStrip(sinceRest, lines, every)
+            if (rests) sinceRest = 0
+            sinceRest = linesSinceRestAfterStrip(sinceRest, lines, every)
+            index.takeIf { rests }
+        }
+    }
+
+    @Test
+    fun cooldown_countsAcrossStripsSoShortOnesStillRest() {
+        assertEquals("No pauses when cooldown is off", emptyList<Int>(), restsBefore(listOf(900, 900, 900, 900), every = 0))
+        assertEquals("Each strip nearly uses up the distance", listOf(1, 2, 3), restsBefore(listOf(900, 900, 900, 900), every = 1000))
+        assertEquals("Three short strips fit in one distance", listOf(3), restsBefore(listOf(300, 300, 300, 300), every = 1000))
+        assertEquals("Long strips pause by themselves, then once more between", listOf(1), restsBefore(listOf(2500, 2500), every = 1000))
+        assertEquals("A strip as long as the distance is due a rest", listOf(1, 2), restsBefore(listOf(1000, 1000, 1000), every = 1000))
+        assertEquals("So is an exact multiple", listOf(1), restsBefore(listOf(3000, 200), every = 1000))
+        assertEquals("One strip never waits before it starts", emptyList<Int>(), restsBefore(listOf(5000), every = 1000))
+    }
+
     @Test
     fun outlineTextPasses_usesOuterStrokePlusWhiteKnockoutFillToEliminateOverlappingContours() {
         val solidMetrics = computeBannerStrokeMetrics(BannerTextStyle.SOLID, textSizePx = 800f)
@@ -232,6 +256,10 @@ class MediaSizingAndBridgeTddTest {
         val mega3 = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 5200f, tiles = 3)
         assertEquals(84f, mega3.horizontalBleedPx, 0.001f)
         assertEquals(168f, mega3.outerStrokeWidthPx, 0.001f)
+
+        val mega4 = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 7000f, tiles = 4)
+        assertEquals(112f, mega4.horizontalBleedPx, 0.001f)
+        assertEquals(224f, mega4.outerStrokeWidthPx, 0.001f)
 
         assertEquals(0f, styleTrackingBonus(BannerTextStyle.SOLID), 0.001f)
         assertTrue(styleTrackingBonus(BannerTextStyle.OUTLINE) > 0f)
