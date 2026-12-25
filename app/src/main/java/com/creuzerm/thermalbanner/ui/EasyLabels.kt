@@ -6,6 +6,7 @@ import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.LabelTemplate
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.TextPrintMode
 
 /** Everyday names for choices shown in Easy Mode. Advanced Mode keeps each option's `displayName`. */
@@ -14,6 +15,11 @@ object EasyLabels {
     fun of(mode: TextPrintMode): String = when (mode) {
         TextPrintMode.BANNER -> "Banner"
         TextPrintMode.NOTE -> "Note or list"
+    }
+
+    fun of(mode: SystemPrintLengthMode): String = when (mode) {
+        SystemPrintLengthMode.KEEP_SHAPE -> "Keep the page's shape"
+        SystemPrintLengthMode.PICKED_LENGTH -> "Use the length I picked"
     }
 
     fun of(style: BannerTextStyle): String = when (style) {
@@ -102,7 +108,10 @@ object EasyLabels {
             "This printer is not connected yet. Open the Printer tab and tap its name under Find a printer."
         message == "No USB printer connected" ->
             "The app cannot see the printer. Check that the cable is plugged in at both ends."
-        message == "Bluetooth is off" -> BLUETOOTH_OFF
+        message == MainViewModel.BLUETOOTH_OFF -> BLUETOOTH_OFF
+        message == MainViewModel.BLUETOOTH_STILL_OFF ->
+            "Bluetooth is still off. The printer needs it unless you plug in a cable. Turn it on, then try again."
+        message == MainViewModel.BLUETOOTH_NOW_ON -> "Bluetooth is on. You can print now."
         message == "Bluetooth permission needed" -> BLUETOOTH_NOT_ALLOWED
         message == "Cancelled" -> "Printing stopped."
         message.endsWith(" complete") -> "All done!"
@@ -129,7 +138,7 @@ object EasyLabels {
 
     private const val FILE_GONE = "no longer available"
     private const val BLUETOOTH_OFF =
-        "Bluetooth is off, so the app cannot reach the printer. Turn it on in your device's settings, then try again."
+        "Bluetooth is off, so the app cannot reach the printer. Turn it on, then try again."
     private const val BLUETOOTH_NOT_ALLOWED = "The app needs your OK to use Bluetooth. Tap Allow, then try again."
 
     /** Printer health in everyday words; only includes what the printer actually reported. */

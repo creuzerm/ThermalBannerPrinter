@@ -52,6 +52,27 @@ fun clampBannerLengthFeet(feet: Float): Float {
     return ((clamped * 4f).roundToInt() / 4f).coerceIn(0.25f, 32.0f)
 }
 
+/** Most side-by-side strips in one Mega-Banner or poster, for text, pictures, and PDFs. */
+const val MAX_BANNER_STRIPS = 4
+
+/**
+ * Whether the printhead should rest before the next strip or copy. Each strip counts its own cooldown pauses from
+ * zero, so without this, several strips shorter than the cooldown distance would print back to back with no rest.
+ */
+fun restsBeforeNextStrip(linesSinceRest: Int, nextStripLines: Int, cooldownEveryLines: Int): Boolean =
+    cooldownEveryLines > 0 && linesSinceRest > 0 &&
+        linesSinceRest + min(nextStripLines, cooldownEveryLines) > cooldownEveryLines
+
+/**
+ * Lines printed since the last cooldown pause once a strip of [stripLines] is done. A strip that ends exactly on a
+ * pause skips it (nothing follows within that strip), so the whole distance still counts towards the next strip.
+ */
+fun linesSinceRestAfterStrip(linesSinceRest: Int, stripLines: Int, cooldownEveryLines: Int): Int = when {
+    cooldownEveryLines <= 0 -> 0
+    stripLines >= cooldownEveryLines -> (stripLines % cooldownEveryLines).let { if (it == 0) cooldownEveryLines else it }
+    else -> linesSinceRest + stripLines
+}
+
 /**
  * Clamps content scale percentage to [25%, 150%].
  */
@@ -100,6 +121,32 @@ fun parseSystemMediaSizeId(mediaSizeId: String?): ParsedSystemMediaSize? {
         else -> null
     }
 }
+
+/** What to do with a banner length picked in Android's Print dialog when the page itself has another shape. */
+enum class SystemPrintLengthMode {
+    /** The page keeps its proportions, so the print may be shorter or longer than the picked length. */
+    KEEP_SHAPE,
+
+    /** The print is exactly the picked length, so the page may be stretched or squashed. */
+    PICKED_LENGTH
+}
+
+/** Length of every `ROLL_*` size offered in Android's Print dialog. */
+const val ROLL_MEDIA_LENGTH_FEET = 3f
+
+/** The banner length picked in Android's Print dialog, or null for sizes that are not a length of roll. */
+fun pickedBannerLengthFeet(size: ParsedSystemMediaSize?): Float? = when (size) {
+    is ParsedSystemMediaSize.BannerLengthFeet -> clampBannerLengthFeet(size.feet)
+    is ParsedSystemMediaSize.RollWidth -> ROLL_MEDIA_LENGTH_FEET
+    else -> null
+}
+
+/**
+ * Whether a job from Android's Print dialog starts at exactly the picked length. Only one-page jobs do:
+ * the dialog's length is per page, so forcing it on a longer document would squash all its pages into one.
+ */
+fun startsAtPickedLength(mode: SystemPrintLengthMode, pickedFeet: Float?, pageCount: Int): Boolean =
+    mode == SystemPrintLengthMode.PICKED_LENGTH && pickedFeet != null && pageCount == 1
 
 /**
  * Resolves static CropPreset variants into normalized [0..1] coordinates.
@@ -162,7 +209,7 @@ fun computeTileIndices(
     verticalTiles: Int,
     printAllTiles: Boolean,
     tileIndex: Int,
-    maxTiles: Int = 4
+    maxTiles: Int = MAX_BANNER_STRIPS
 ): List<Int> {
     val tiles = verticalTiles.coerceIn(1, maxTiles.coerceAtLeast(1))
     return if (tiles > 1 && printAllTiles) {

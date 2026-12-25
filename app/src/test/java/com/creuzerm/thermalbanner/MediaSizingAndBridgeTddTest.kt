@@ -8,18 +8,24 @@ import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PixelCropRect
 import com.creuzerm.thermalbanner.render.TextPassStyle
 import com.creuzerm.thermalbanner.render.buildBannerPrintUnits
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.buildBannerTextPasses
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.clampScalePercent
 import com.creuzerm.thermalbanner.render.computeBannerStrokeMetrics
 import com.creuzerm.thermalbanner.render.computeCroppedPixelRect
 import com.creuzerm.thermalbanner.render.computeFittedBounds
+import com.creuzerm.thermalbanner.render.linesSinceRestAfterStrip
+import com.creuzerm.thermalbanner.render.restsBeforeNextStrip
 import com.creuzerm.thermalbanner.render.computeSampleSize
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
+import com.creuzerm.thermalbanner.render.pickedBannerLengthFeet
 import com.creuzerm.thermalbanner.render.resolveStaticCrop
+import com.creuzerm.thermalbanner.render.startsAtPickedLength
 import com.creuzerm.thermalbanner.render.styleTrackingBonus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,6 +84,25 @@ class MediaSizingAndBridgeTddTest {
         assertNull(parseSystemMediaSizeId(null))
         assertNull(parseSystemMediaSizeId("  "))
         assertNull(parseSystemMediaSizeId("UNKNOWN_XYZ"))
+    }
+
+    @Test
+    fun pickedBannerLength_isKnownForEverySizeThatIsALengthOfRoll() {
+        assertEquals(10f, pickedBannerLengthFeet(parseSystemMediaSizeId("BANNER_10FT")))
+        assertEquals(0.5f, pickedBannerLengthFeet(parseSystemMediaSizeId("BANNER_6IN")))
+        assertEquals(3f, pickedBannerLengthFeet(parseSystemMediaSizeId("ROLL_58mm")))
+        for (other in listOf("STD_LETTER", "PROFILE_LABEL_4X6", "CUSTOM_preset_1", null)) {
+            assertNull(other, pickedBannerLengthFeet(parseSystemMediaSizeId(other)))
+        }
+    }
+
+    @Test
+    fun pickedBannerLength_isForcedOnlyWhenAskedForAndOnlyOnOnePage() {
+        assertTrue(startsAtPickedLength(SystemPrintLengthMode.PICKED_LENGTH, 10f, pageCount = 1))
+        assertFalse(startsAtPickedLength(SystemPrintLengthMode.KEEP_SHAPE, 10f, pageCount = 1))
+        assertFalse("Several pages must not be squashed", startsAtPickedLength(SystemPrintLengthMode.PICKED_LENGTH, 10f, pageCount = 3))
+        assertFalse("Page count unknown", startsAtPickedLength(SystemPrintLengthMode.PICKED_LENGTH, 10f, pageCount = 0))
+        assertFalse(startsAtPickedLength(SystemPrintLengthMode.PICKED_LENGTH, null, pageCount = 1))
     }
 
     @Test
@@ -154,6 +179,28 @@ class MediaSizingAndBridgeTddTest {
         assertEquals(listOf(3), computeTileIndices(verticalTiles = 4, printAllTiles = false, tileIndex = 10))
     }
 
+    /** Prints [strips] in order and lists the ones that wait for the printhead first. */
+    private fun restsBefore(strips: List<Int>, every: Int): List<Int> {
+        var sinceRest = 0
+        return strips.withIndex().mapNotNull { (index, lines) ->
+            val rests = restsBeforeNextStrip(sinceRest, lines, every)
+            if (rests) sinceRest = 0
+            sinceRest = linesSinceRestAfterStrip(sinceRest, lines, every)
+            index.takeIf { rests }
+        }
+    }
+
+    @Test
+    fun cooldown_countsAcrossStripsSoShortOnesStillRest() {
+        assertEquals("No pauses when cooldown is off", emptyList<Int>(), restsBefore(listOf(900, 900, 900, 900), every = 0))
+        assertEquals("Each strip nearly uses up the distance", listOf(1, 2, 3), restsBefore(listOf(900, 900, 900, 900), every = 1000))
+        assertEquals("Three short strips fit in one distance", listOf(3), restsBefore(listOf(300, 300, 300, 300), every = 1000))
+        assertEquals("Long strips pause by themselves, then once more between", listOf(1), restsBefore(listOf(2500, 2500), every = 1000))
+        assertEquals("A strip as long as the distance is due a rest", listOf(1, 2), restsBefore(listOf(1000, 1000, 1000), every = 1000))
+        assertEquals("So is an exact multiple", listOf(1), restsBefore(listOf(3000, 200), every = 1000))
+        assertEquals("One strip never waits before it starts", emptyList<Int>(), restsBefore(listOf(5000), every = 1000))
+    }
+
     @Test
     fun outlineTextPasses_usesOuterStrokePlusWhiteKnockoutFillToEliminateOverlappingContours() {
         val solidMetrics = computeBannerStrokeMetrics(BannerTextStyle.SOLID, textSizePx = 800f)
@@ -209,6 +256,10 @@ class MediaSizingAndBridgeTddTest {
         val mega3 = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 5200f, tiles = 3)
         assertEquals(84f, mega3.horizontalBleedPx, 0.001f)
         assertEquals(168f, mega3.outerStrokeWidthPx, 0.001f)
+
+        val mega4 = computeBannerStrokeMetrics(BannerTextStyle.OUTLINE, textSizePx = 7000f, tiles = 4)
+        assertEquals(112f, mega4.horizontalBleedPx, 0.001f)
+        assertEquals(224f, mega4.outerStrokeWidthPx, 0.001f)
 
         assertEquals(0f, styleTrackingBonus(BannerTextStyle.SOLID), 0.001f)
         assertTrue(styleTrackingBonus(BannerTextStyle.OUTLINE) > 0f)

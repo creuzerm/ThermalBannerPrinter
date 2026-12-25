@@ -88,6 +88,7 @@ enum class HelpTopicId(val area: HelpArea) {
 
     // Driver Settings
     DRIVER_SYSTEM_PRINT(HelpArea.DRIVER),
+    DRIVER_SYSTEM_PRINT_LENGTH(HelpArea.DRIVER),
     DRIVER_HELP_HINTS(HelpArea.DRIVER),
     DRIVER_CUSTOM_PRESETS(HelpArea.DRIVER),
     DRIVER_ROLL_WIDTH(HelpArea.DRIVER),
@@ -137,7 +138,7 @@ object FeatureHelpCatalog {
             tabIndex = 0,
             tabLabel = "Banner",
             headline = "Text Banners & Upright Notes",
-            description = "Create rotated horizontal party/sign banners up to 32 ft (or 1x-3x Mega-Banners) and upright wrapped Notes/checklists with optional icons and stickers.",
+            description = "Create rotated horizontal party/sign banners up to 32 ft (or 1x-4x Mega-Banners) and upright wrapped Notes/checklists with optional icons and stickers.",
             plainTopic = HelpTopicId.TAB_BANNER
         ),
         AppGuideSection(
@@ -253,10 +254,10 @@ object FeatureHelpCatalog {
         ),
         FeatureHelpEntry(
             id = HelpTopicId.TEXT_MEGA_BANNER,
-            title = "Mega-Banner Height (1x-3x)",
-            summary = "Splits tall text banners into 1, 2, or 3 edge-to-edge paper strips you tape together for giant signs.",
-            whenToUse = "Use 2x or 3x when a single roll width is not tall enough; print all strips or reprint one strip.",
-            example = "On an 8.5\" roll, 3x stitches three continuous strips into a ~25.5\" tall wall banner with trim marks."
+            title = "Mega-Banner Height (1x-4x)",
+            summary = "Splits tall text banners into 1 to 4 edge-to-edge paper strips you tape together for giant signs.",
+            whenToUse = "Use 2x-4x when a single roll width is not tall enough; print all strips or reprint one strip. Each strip is as long as the banner, so 4x uses four times the paper.",
+            example = "On an 8.5\" roll, 4x stitches four continuous strips into a ~34\" tall wall banner with trim marks."
         ),
         FeatureHelpEntry(
             id = HelpTopicId.TEXT_LETTER_STYLE,
@@ -592,7 +593,7 @@ object FeatureHelpCatalog {
             id = HelpTopicId.PRINTER_DISCOVERY,
             title = "Bluetooth & USB-C OTG Discovery",
             summary = "Lists connected USB OTG printers, paired Bluetooth devices, and scanned BLE/SPP printers to link or add.",
-            whenToUse = "Tap Scan Bluetooth for un-paired BLE printers, Refresh after plugging in USB-C OTG, or tap any device to link.",
+            whenToUse = "Tap Turn on Bluetooth if it is off, Scan Bluetooth for un-paired BLE printers, Refresh after plugging in USB-C OTG, or tap any device to link.",
             example = "Plug in a USB-C OTG cable, tap Refresh, and tap the detected USB printer card to grant USB access."
         ),
         FeatureHelpEntry(
@@ -631,6 +632,13 @@ object FeatureHelpCatalog {
             summary = "Opens Android Printing Settings so you can enable 'Thermal Banner Printer Driver' for all apps.",
             whenToUse = "Enable once after installing the app so Chrome, Gmail, Photos, and PDF apps see all your saved printers.",
             example = "Tap Open Android Print Settings -> Thermal Banner Printer Driver -> toggle On."
+        ),
+        FeatureHelpEntry(
+            id = HelpTopicId.DRIVER_SYSTEM_PRINT_LENGTH,
+            title = "Banner Length from the Print Dialog",
+            summary = "Decides whether a one-page job keeps its own proportions or prints at exactly the banner length picked in Android's Print dialog.",
+            whenToUse = "Keep the page's shape unless you often need exact lengths; multi-page jobs always keep their shape, and each job can be changed on the Pictures tab.",
+            example = "A Letter page sent with a 3 ft banner size prints about 11\" long, or stretched to 3 ft if you choose the picked length."
         ),
         FeatureHelpEntry(
             id = HelpTopicId.DRIVER_HELP_HINTS,

@@ -119,7 +119,7 @@ object PlainLanguageHelp {
         ),
         HelpTopicId.TEXT_MEGA_BANNER to plain(
             "How tall?",
-            "1× fits on one strip of paper. 2× or 3× prints extra strips that you tape together to make a really tall banner.",
+            "1× fits on one strip of paper. 2×, 3×, or 4× prints extra strips that you tape together to make a really tall banner. Each strip uses more paper.",
             GlossaryTerm.TILING
         ),
         HelpTopicId.TEXT_LETTER_STYLE to plain(
@@ -349,7 +349,7 @@ object PlainLanguageHelp {
         ),
         HelpTopicId.PRINTER_DISCOVERY to plain(
             "Find a printer",
-            "Turn the printer on, keep it close, and tap Look for printers. Then tap its name in the list.",
+            "Turn the printer on, keep it close, and tap Look for printers. Then tap its name in the list. If Bluetooth is off, tap Turn on Bluetooth first.",
             GlossaryTerm.BLE, GlossaryTerm.USB_OTG
         ),
         HelpTopicId.PRINTER_HARDWARE_STATUS to plain(
@@ -377,6 +377,11 @@ object PlainLanguageHelp {
             "Print from other apps",
             "Turn this on once, and you can use Print in Chrome, Gmail, Photos, and other apps to send things to your printers.",
             GlossaryTerm.PRINT_DRIVER
+        ),
+        HelpTopicId.DRIVER_SYSTEM_PRINT_LENGTH to plain(
+            "Banner length from other apps",
+            "Other apps let you pick a banner length when you print. Keep the page's shape and it never looks stretched. Or use the length you picked, and it will fit that space.",
+            GlossaryTerm.PRINT_DRIVER, GlossaryTerm.SCALE
         ),
         HelpTopicId.DRIVER_HELP_HINTS to plain(
             "Show tips",

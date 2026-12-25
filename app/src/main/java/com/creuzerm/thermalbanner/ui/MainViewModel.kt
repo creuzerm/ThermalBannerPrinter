@@ -57,18 +57,23 @@ import com.creuzerm.thermalbanner.render.PagedPdfSource
 import com.creuzerm.thermalbanner.render.PagedSource
 import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PdfBannerSource
+import com.creuzerm.thermalbanner.render.SystemPrintLengthMode
 import com.creuzerm.thermalbanner.render.TextBannerConfig
 import com.creuzerm.thermalbanner.render.TextBannerSource
 import com.creuzerm.thermalbanner.render.TextNoteAlignment
 import com.creuzerm.thermalbanner.render.TextNoteLayoutHelper
 import com.creuzerm.thermalbanner.render.TextPrintMode
 import com.creuzerm.thermalbanner.render.buildBannerPrintUnits
+import com.creuzerm.thermalbanner.render.linesSinceRestAfterStrip
+import com.creuzerm.thermalbanner.render.restsBeforeNextStrip
 import com.creuzerm.thermalbanner.render.clampBannerLengthFeet
 import com.creuzerm.thermalbanner.render.computeTileIndices
 import com.creuzerm.thermalbanner.render.extractLumaStats
 import com.creuzerm.thermalbanner.render.parseSystemMediaSizeId
+import com.creuzerm.thermalbanner.render.pickedBannerLengthFeet
 import com.creuzerm.thermalbanner.render.renderAdjustedTonePreviewBitmap
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
+import com.creuzerm.thermalbanner.render.startsAtPickedLength
 import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.service.PrintExecutionHost
 import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
@@ -296,6 +301,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 usbDevices = usbList
             )
         }
+        // Turned on some other way, such as from Android's quick settings: the old message is no longer true.
+        if (btEnabled && isBluetoothOffMessage(printHost.status.value.message)) dismissStatusMessage()
+    }
+
+    /** Android's "turn on Bluetooth" question was answered. Never starts a print by itself, so no paper is wasted. */
+    fun onTurnOnBluetoothAnswered() {
+        refreshPermissionsAndDevices()
+        val isOn = transport.isBluetoothEnabled()
+        appendLog(if (isOn) "Bluetooth was turned on." else "Bluetooth was not turned on.")
+        updatePrintStatus {
+            if (it.isPrinting) it else PrintStatus(message = if (isOn) BLUETOOTH_NOW_ON else BLUETOOTH_STILL_OFF)
+        }
+    }
+
+    fun reportBluetoothPermissionRefused() {
+        appendLog("Bluetooth was not turned on: the Bluetooth permission was refused.")
+        updatePrintStatus { if (it.isPrinting) it else PrintStatus(message = "Bluetooth permission needed") }
     }
 
     fun startScan() {
@@ -307,7 +329,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Cannot scan: Bluetooth is turned off.")
-            updatePrintStatus { if (it.isPrinting) it else PrintStatus(message = "Bluetooth is off") }
+            updatePrintStatus { if (it.isPrinting) it else PrintStatus(message = BLUETOOTH_OFF) }
             return
         }
         _uiState.update { it.copy(isScanning = true) }
@@ -1017,8 +1039,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            val pickedFeet = pickedBannerLengthFeet(parsedSize)
             state.copy(
                 mediaState = sizedMedia.copy(
+                    autoLength = if (pickedFeet == null) {
+                        sizedMedia.autoLength
+                    } else {
+                        !startsAtPickedLength(settings.systemPrintLengthMode, pickedFeet, staged.pageCount)
+                    },
+                    fixedLengthFeet = pickedFeet ?: sizedMedia.fixedLengthFeet,
                     uri = Uri.fromFile(staged.pdfFile),
                     isPdf = true,
                     displayName = staged.label,
@@ -1033,6 +1062,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         appendLog("Loaded Android Print job: ${staged.label} (${staged.mediaSizeId ?: "Default"})")
         scheduleMediaPreview()
+    }
+
+    /** The banner length for later jobs from Android's Print dialog, and for the one that is waiting now. */
+    fun setSystemPrintLengthMode(mode: SystemPrintLengthMode) {
+        updateSettings { it.copy(systemPrintLengthMode = mode) }
+        val staged = _uiState.value.stagedPrintJob ?: return
+        val picked = pickedBannerLengthFeet(parseSystemMediaSizeId(staged.mediaSizeId))
+        setStagedJobToPickedLength(startsAtPickedLength(mode, picked, staged.pageCount))
+    }
+
+    /** For the waiting job only: exactly the length picked in Android's Print dialog, or the page's own shape. */
+    fun setStagedJobToPickedLength(usePickedLength: Boolean) {
+        val picked = pickedBannerLengthFeet(parseSystemMediaSizeId(_uiState.value.stagedPrintJob?.mediaSizeId)) ?: return
+        updateMediaOptions { it.copy(autoLength = !usePickedLength, fixedLengthFeet = picked) }
     }
 
     fun setMediaUri(uri: Uri, mimeType: String?, displayName: String, cacheLocally: Boolean = false) {
@@ -1699,8 +1742,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val tileIndices = computeTileIndices(
                 verticalTiles = media.verticalTiles,
                 printAllTiles = media.printAllTiles,
-                tileIndex = media.tileIndex,
-                maxTiles = 4
+                tileIndex = media.tileIndex
             )
             val jobLabel = when {
                 media.verticalTiles > 1 -> "Poster (${tileIndices.size} strip${if (tileIndices.size == 1) "" else "s"})"
@@ -1964,10 +2006,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val units = buildBannerPrintUnits(tileIndices, copies)
                 val totalUnits = units.size
                 val cooldownLines = profile.cooldownEveryFeet * 12 * profile.dpi
+                var linesSinceRest = 0
                 for ((idx, unit) in units.withIndex()) {
                     var source: BandSource? = null
                     try {
                         source = withContext(Dispatchers.IO) { createSource(unit.tileIndex) }
+                        if (restsBeforeNextStrip(linesSinceRest, source.totalHeightDots, cooldownLines)) {
+                            appendLog("Thermal cooldown pause between strips (${profile.cooldownSeconds}s)...")
+                            run.updateStatus { it.copy(message = "Cooling printhead (${profile.cooldownSeconds}s)...") }
+                            delay(profile.cooldownSeconds * 1000L)
+                            linesSinceRest = 0
+                        }
+                        linesSinceRest = linesSinceRestAfterStrip(linesSinceRest, source.totalHeightDots, cooldownLines)
                         val stripLabel = buildString {
                             append(jobLabel)
                             when {
@@ -2285,7 +2335,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!transport.isBluetoothEnabled()) {
             appendLog("Bluetooth is turned off.")
-            updatePrintStatus { PrintStatus(message = "Bluetooth is off") }
+            updatePrintStatus { PrintStatus(message = BLUETOOTH_OFF) }
             return false
         }
         return true
@@ -2337,6 +2387,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        const val BLUETOOTH_OFF = "Bluetooth is off"
+        const val BLUETOOTH_STILL_OFF = "Bluetooth is still off"
+        const val BLUETOOTH_NOW_ON = "Bluetooth is on"
+
+        /** True for every status message that turning Bluetooth on would fix, including a print that failed over it. */
+        fun isBluetoothOffMessage(message: String): Boolean =
+            message == BLUETOOTH_OFF || message == BLUETOOTH_STILL_OFF || message.endsWith("Bluetooth is turned off")
+
         /** Plain words for a failed icon import; the technical reason stays in the log. */
         const val ICON_IMPORT_FAILED_MESSAGE =
             "That icon could not be added. Try a different SVG or PNG file."

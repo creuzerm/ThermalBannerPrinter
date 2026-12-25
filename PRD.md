@@ -111,7 +111,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **Pictures** | Media mode, sheet/label sizes and sensors, Quick Toggles, Crop presets, `Crisp Barcode Mode`, Fit mode, Content Scale, Page Range, Reverse Order, Auto-Rotate, Mega-Banner, Seamless PDF stitch, length, Copies, tone controls |
 | **Labels** | Templates, label size, Wi-Fi security, border, copies |
 | **Icons & stickers** | Bookends with mirror, label badge, stickers (`X`/`Y`/size/rotation), Icon Add-Ons |
-| **Printer / Driver** | Saved printers, templates, discovery, print driver link, custom presets, roll width, alignment/offset/post-feed, fan-fold trim, darkness, dither, block mode, cooldown, pacing, tear-off feed, calibration, recent jobs, diagnostic log |
+| **Printer / Driver** | Saved printers, templates, discovery, print driver link, banner length from the Print dialog, custom presets, roll width, alignment/offset/post-feed, fan-fold trim, darkness, dither, block mode, cooldown, pacing, tear-off feed, calibration, recent jobs, diagnostic log |
 
 **Hardware settings help** must give the trigger and an example:
 
@@ -135,7 +135,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | ID | Requirement | Status |
 | :--- | :--- | :--- |
 | **PRINT-1** | Publish all saved and detected Bluetooth/USB printers to Android's Print dialog, each with its own DPI and paper sizes. | **Shipped** |
-| **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. | **Shipped** |
+| **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. A picked banner length keeps the page's proportions by default and says so; a setting or one tap uses the exact length instead (one-page jobs). | **Shipped** |
 | **PRINT-3** | Stage the PDF safely, then open the app, with a tap-to-open notification when Android blocks the launch. | **Shipped** |
 | **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the Pictures tab with the job loaded. |
 | **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3, T-31). See 6.2. |
@@ -155,7 +155,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **BAN-1** | Rotated text banners with fonts, borders, and clean `Solid`, `Hollow Outline`, and `Double Outline` styles (no internal glyph seams); auto or fixed length to `32 ft`. | **Shipped** |
 | **BAN-2** | **Note / Scroll Mode:** upright wrapped text with hanging bullets, adjustable size, alignment, and spacing. | **Shipped** |
 | **BAN-3** | Image and PDF banners with auto-rotation, seamless multi-page stitching, scaling (`25–150%`), and length `0.25–32 ft`. | **Shipped** |
-| **BAN-4** | **Mega-Banner tiling** up to `4×` strips for text, images, and PDFs. | **Partial** (T-14). Text stops at `3×`; images and PDFs reach `4×`. |
+| **BAN-4** | **Mega-Banner tiling** up to `4×` strips for text, images, and PDFs. | **Shipped**. A message too long for `32 ft` is shrunk to fit instead of losing its ends. |
 | **BAN-5** | **Optional cut marks** and registration ticks, with a toggle, for all Mega-Banners. | **Partial** (T-15). Text strips always get small seam ticks every 6"; images and PDFs get none; no toggle. |
 | **BAN-6** | Smart icon slots (left/right bookends with mirror, label badge) and freeform stickers on text banners, notes, labels, and image and PDF banners, accepting sanitized SVG and PNG. Notes use the bookends as top and bottom icons. | **Shipped**. Pictures and PDFs printed as sheets or labels do not take stickers. |
 | **BAN-7** | **Print one strip** of a Mega-Banner, for example to replace a damaged one, or all strips in order. | **Shipped** |
@@ -201,7 +201,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 | **ENG-6** | **Job queue.** One job prints at a time; later jobs wait visibly instead of being ignored. | **Planned** (T-3). One job runs at a time today and an extra in-app print request is ignored. |
 | **ENG-7** | Hardware status on request: battery, paper, cover, heat, and raw hex where supported. | **Shipped** |
 | **ENG-8** | Check status **before** a print and warn on paper-out, cover-open, or overheat, without blocking printers that do not reply. | **Planned** (T-16) |
-| **ENG-9** | Optional cooldown pauses. | **Shipped** for banners. Sheets and labels print without pauses, and the help says so. |
+| **ENG-9** | Optional cooldown pauses. | **Shipped** for banners, counted across strips and copies. Sheets and labels print without pauses, and the help says so. |
 | **ENG-10** | **Feed paper** on request, without printing. | **Shipped** |
 | **ENG-11** | **Cutter and tear-off:** no cut, partial, full, or feed-and-cut where the printer has a cutter, plus an adjustable feed after banners and labels. | **Shipped**; no cutter tested on real hardware |
 | **ENG-12** | **Per-printer print settings:** darkness, dither, roll width, sensor, alignment, block mode, and pacing are saved with each printer. | **Shipped** |
@@ -215,7 +215,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 
 | Situation | Required behaviour | Status |
 | :--- | :--- | :--- |
-| Bluetooth off, permission denied, or no printer linked | Do not start; say what to fix and offer a way there. | **Partial** (T-18): **Print** says what is wrong; missing permission and missing printer have a button, Bluetooth off does not |
+| Bluetooth off, permission denied, or no printer linked | Do not start; say what to fix and offer a way there. | **Shipped**: **Print** says what is wrong, with a button for each: allow Bluetooth, turn Bluetooth on (Android's own question), or choose a printer |
 | Connection drops mid-job | Stop, mark the Android job failed, say so, and keep the file for retry. Never resume silently mid-image. | **Shipped** |
 | Stale persistent session | Reconnect once, only if no bytes were sent. | **Shipped** |
 | Paper out, cover open, or overheat mid-job | Report it if the printer does; otherwise state only that data was sent. | **Planned** (T-16) |

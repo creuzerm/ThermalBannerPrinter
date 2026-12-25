@@ -5,7 +5,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.pdf.PdfRenderer
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.print.PrintAttributes
 import android.print.PrinterCapabilitiesInfo
 import android.print.PrinterId
@@ -25,6 +27,7 @@ import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
+import com.creuzerm.thermalbanner.render.ROLL_MEDIA_LENGTH_FEET
 import com.creuzerm.thermalbanner.usb.ThermalUsbTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
@@ -70,6 +74,13 @@ class ThermalPrintService : PrintService() {
             return if (local.startsWith("usb:")) local.removePrefix("usb:").toIntOrNull() else null
         }
 
+        /** Pages in a buffered job, or 0 when the file cannot be read (locked or damaged). */
+        internal fun countPdfPages(file: File): Int = runCatching {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { it.pageCount }
+            }
+        }.getOrDefault(0)
+
         internal fun buildMediaSizeSpecs(
             profile: SavedPrinterProfile,
             customPresets: List<CustomMediaPreset>
@@ -106,7 +117,7 @@ class ThermalPrintService : PrintService() {
 
                 capabilities.rollWidths.drop(1).forEach { roll ->
                     val rwMils = (roll.widthInches * 1000f).roundToInt().coerceIn(500, 9000)
-                    add(MediaSizeSpec("ROLL_${roll.id}", "${roll.displayName} × 3 ft", rwMils, 36000, false))
+                    add(MediaSizeSpec("ROLL_${roll.id}", "${roll.displayName} × 3 ft", rwMils, (ROLL_MEDIA_LENGTH_FEET * 12_000f).roundToInt(), false))
                 }
 
                 capabilities.paperProfiles
@@ -211,6 +222,8 @@ class ThermalPrintService : PrintService() {
                 return@launch
             }
 
+            val pageCount = withContext(Dispatchers.IO) { countPdfPages(tempPdf) }
+
             ThermalPrintJobBridge.register(
                 printJob = printJob,
                 pdfFile = tempPdf,
@@ -219,7 +232,8 @@ class ThermalPrintService : PrintService() {
                 fallbackMac = fallbackMac,
                 fallbackUsbDeviceId = fallbackUsbId,
                 mediaSizeId = mediaSizeId,
-                copies = copies
+                copies = copies,
+                pageCount = pageCount
             )
 
             val launchIntent = Intent(this@ThermalPrintService, MainActivity::class.java).apply {
