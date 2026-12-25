@@ -88,24 +88,27 @@ data class CustomMediaPreset(
                 val arr = JSONArray(raw)
                 buildList {
                     for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        add(
-                            CustomMediaPreset(
-                                id = o.getString("id"),
-                                name = o.getString("name"),
-                                widthMm = o.getDouble("widthMm").toFloat(),
-                                heightMm = o.getDouble("heightMm").toFloat(),
-                                category = runCatching { MediaCategory.valueOf(o.getString("category")) }
-                                    .getOrDefault(MediaCategory.LABEL),
-                                mediaType = runCatching { MediaType.valueOf(o.getString("mediaType")) }
-                                    .getOrDefault(MediaType.GAP_LABEL),
-                                alignment = runCatching { LabelAlignment.valueOf(o.getString("alignment")) }
-                                    .getOrDefault(LabelAlignment.NATIVE_AUTO),
-                                horizontalOffsetMm = o.optDouble("offsetMm", 0.0).toFloat(),
-                                darkness = runCatching { Darkness.valueOf(o.getString("darkness")) }
-                                    .getOrDefault(Darkness.DEFAULT)
+                        // One damaged entry is skipped instead of emptying the whole list.
+                        runCatching {
+                            val o = arr.getJSONObject(i)
+                            add(
+                                CustomMediaPreset(
+                                    id = o.getString("id"),
+                                    name = o.getString("name"),
+                                    widthMm = o.getDouble("widthMm").toFloat(),
+                                    heightMm = o.getDouble("heightMm").toFloat(),
+                                    category = runCatching { MediaCategory.valueOf(o.getString("category")) }
+                                        .getOrDefault(MediaCategory.LABEL),
+                                    mediaType = runCatching { MediaType.valueOf(o.getString("mediaType")) }
+                                        .getOrDefault(MediaType.GAP_LABEL),
+                                    alignment = runCatching { LabelAlignment.valueOf(o.getString("alignment")) }
+                                        .getOrDefault(LabelAlignment.NATIVE_AUTO),
+                                    horizontalOffsetMm = o.optDouble("offsetMm", 0.0).toFloat(),
+                                    darkness = runCatching { Darkness.valueOf(o.getString("darkness")) }
+                                        .getOrDefault(Darkness.DEFAULT)
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }.getOrDefault(emptyList())
@@ -251,63 +254,66 @@ data class SavedPrinterProfile(
                 val arr = JSONArray(raw)
                 buildList {
                     for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        val family = runCatching { ProtocolFamily.valueOf(o.getString("protocolFamily")) }
-                            .getOrDefault(ProtocolFamily.PHOMEMO_M832)
-                        val dpi = o.optInt("dpi", family.defaultDpi).coerceIn(72, 600)
-                        val headDots = o.optInt("headWidthDots", family.defaultHeadWidthDots).coerceIn(64, 4096)
-                        val rollDots = o.optInt("activeRollWidthDots", headDots).coerceIn(64, 4096)
-                        add(
-                            SavedPrinterProfile(
-                                id = o.getString("id"),
-                                name = o.getString("name"),
-                                protocolFamily = family,
-                                transportMode = runCatching { TransportMode.valueOf(o.optString("transportMode")) }
-                                    .getOrDefault(TransportMode.AUTO),
-                                bluetoothMac = o.optString("bluetoothMac", "").takeIf { it.isNotBlank() && it != "null" },
-                                bluetoothDeviceName = o.optString("bluetoothDeviceName", "").takeIf { it.isNotBlank() && it != "null" },
-                                usbDeviceId = if (o.isNull("usbDeviceId")) null else o.optInt("usbDeviceId", -1).takeIf { it >= 0 },
-                                usbVendorId = if (o.isNull("usbVendorId")) null else o.optInt("usbVendorId", -1).takeIf { it >= 0 },
-                                usbProductId = if (o.isNull("usbProductId")) null else o.optInt("usbProductId", -1).takeIf { it >= 0 },
-                                usbDeviceName = o.optString("usbDeviceName", "").takeIf { it.isNotBlank() && it != "null" },
-                                dpi = dpi,
-                                headWidthDots = headDots,
-                                activeRollWidthDots = rollDots,
-                                disconnectTimeoutSec = o.optInt("disconnectTimeoutSec", family.defaultDisconnectTimeoutSec)
-                                    .coerceIn(0, BluetoothDrainPolicy.MAX_MANUAL_DRAIN_SEC),
-                                autoDynamicDrain = o.optBoolean("autoDynamicDrain", true),
-                                estimatedSpeedMmPerSec = o.optInt("estimatedSpeedMmPerSec", family.defaultEstimatedSpeedMmPerSec)
-                                    .coerceIn(BluetoothDrainPolicy.MIN_SPEED_MM_PER_SEC, BluetoothDrainPolicy.MAX_SPEED_MM_PER_SEC),
-                                keepConnected = o.optBoolean("keepConnected", false),
-                                idleDisconnectMinutes = o.optInt("idleDisconnectMinutes", 3)
-                                    .coerceIn(BluetoothDrainPolicy.MIN_IDLE_MINUTES, BluetoothDrainPolicy.MAX_IDLE_MINUTES),
-                                autoCutMode = runCatching { AutoCutMode.valueOf(o.optString("autoCutMode")) }
-                                    .getOrDefault(family.defaultAutoCut),
-                                bitOrderOverride = o.optString("bitOrderOverride", "").takeIf { it.isNotBlank() && it != "null" }?.let { rawOrder ->
-                                    runCatching { BitOrder.valueOf(rawOrder) }.getOrNull()
-                                },
-                                bleCharUuidHint = o.optString("bleCharUuidHint", "").takeIf { it.isNotBlank() && it != "null" },
-                                darkness = runCatching { Darkness.valueOf(o.optString("darkness")) }
-                                    .getOrDefault(Darkness.DEFAULT),
-                                ditherMode = runCatching { DitherMode.valueOf(o.optString("ditherMode")) }
-                                    .getOrDefault(DitherMode.FLOYD_STEINBERG),
-                                blockMode = runCatching { BlockMode.valueOf(o.optString("blockMode")) }
-                                    .getOrDefault(family.defaultBlockMode),
-                                pacingDelayMs = o.optLong("pacingDelayMs", 4L).coerceIn(0L, 30L),
-                                tearFeedUnits = o.optInt("tearFeedUnits", 3).coerceIn(0, 10),
-                                cooldownEveryFeet = o.optInt("cooldownEveryFeet", 0).coerceIn(0, 10),
-                                cooldownSeconds = o.optInt("cooldownSeconds", 5).coerceIn(2, 15),
-                                fanFoldMediaType = runCatching { MediaType.valueOf(o.optString("fanFoldMediaType")) }
-                                    .getOrDefault(MediaType.BLACK_MARK),
-                                labelMediaType = runCatching { MediaType.valueOf(o.optString("labelMediaType")) }
-                                    .getOrDefault(MediaType.GAP_LABEL),
-                                labelAlignment = runCatching { LabelAlignment.valueOf(o.optString("labelAlignment")) }
-                                    .getOrDefault(LabelAlignment.NATIVE_AUTO),
-                                labelHorizontalOffsetMm = o.optDouble("labelHorizontalOffsetMm", 0.0).toFloat().coerceIn(-15f, 15f),
-                                fanFoldLengthTrimMm = o.optDouble("fanFoldLengthTrimMm", 0.0).toFloat().coerceIn(-10f, 10f),
-                                labelPostFeedUnits = o.optInt("labelPostFeedUnits", 0).coerceIn(0, 6)
+                        // One damaged entry is skipped instead of emptying the whole list.
+                        runCatching {
+                            val o = arr.getJSONObject(i)
+                            val family = runCatching { ProtocolFamily.valueOf(o.getString("protocolFamily")) }
+                                .getOrDefault(ProtocolFamily.PHOMEMO_M832)
+                            val dpi = o.optInt("dpi", family.defaultDpi).coerceIn(72, 600)
+                            val headDots = o.optInt("headWidthDots", family.defaultHeadWidthDots).coerceIn(64, 4096)
+                            val rollDots = o.optInt("activeRollWidthDots", headDots).coerceIn(64, 4096)
+                            add(
+                                SavedPrinterProfile(
+                                    id = o.getString("id"),
+                                    name = o.getString("name"),
+                                    protocolFamily = family,
+                                    transportMode = runCatching { TransportMode.valueOf(o.optString("transportMode")) }
+                                        .getOrDefault(TransportMode.AUTO),
+                                    bluetoothMac = o.optString("bluetoothMac", "").takeIf { it.isNotBlank() && it != "null" },
+                                    bluetoothDeviceName = o.optString("bluetoothDeviceName", "").takeIf { it.isNotBlank() && it != "null" },
+                                    usbDeviceId = if (o.isNull("usbDeviceId")) null else o.optInt("usbDeviceId", -1).takeIf { it >= 0 },
+                                    usbVendorId = if (o.isNull("usbVendorId")) null else o.optInt("usbVendorId", -1).takeIf { it >= 0 },
+                                    usbProductId = if (o.isNull("usbProductId")) null else o.optInt("usbProductId", -1).takeIf { it >= 0 },
+                                    usbDeviceName = o.optString("usbDeviceName", "").takeIf { it.isNotBlank() && it != "null" },
+                                    dpi = dpi,
+                                    headWidthDots = headDots,
+                                    activeRollWidthDots = rollDots,
+                                    disconnectTimeoutSec = o.optInt("disconnectTimeoutSec", family.defaultDisconnectTimeoutSec)
+                                        .coerceIn(0, BluetoothDrainPolicy.MAX_MANUAL_DRAIN_SEC),
+                                    autoDynamicDrain = o.optBoolean("autoDynamicDrain", true),
+                                    estimatedSpeedMmPerSec = o.optInt("estimatedSpeedMmPerSec", family.defaultEstimatedSpeedMmPerSec)
+                                        .coerceIn(BluetoothDrainPolicy.MIN_SPEED_MM_PER_SEC, BluetoothDrainPolicy.MAX_SPEED_MM_PER_SEC),
+                                    keepConnected = o.optBoolean("keepConnected", false),
+                                    idleDisconnectMinutes = o.optInt("idleDisconnectMinutes", 3)
+                                        .coerceIn(BluetoothDrainPolicy.MIN_IDLE_MINUTES, BluetoothDrainPolicy.MAX_IDLE_MINUTES),
+                                    autoCutMode = runCatching { AutoCutMode.valueOf(o.optString("autoCutMode")) }
+                                        .getOrDefault(family.defaultAutoCut),
+                                    bitOrderOverride = o.optString("bitOrderOverride", "").takeIf { it.isNotBlank() && it != "null" }?.let { rawOrder ->
+                                        runCatching { BitOrder.valueOf(rawOrder) }.getOrNull()
+                                    },
+                                    bleCharUuidHint = o.optString("bleCharUuidHint", "").takeIf { it.isNotBlank() && it != "null" },
+                                    darkness = runCatching { Darkness.valueOf(o.optString("darkness")) }
+                                        .getOrDefault(Darkness.DEFAULT),
+                                    ditherMode = runCatching { DitherMode.valueOf(o.optString("ditherMode")) }
+                                        .getOrDefault(DitherMode.FLOYD_STEINBERG),
+                                    blockMode = runCatching { BlockMode.valueOf(o.optString("blockMode")) }
+                                        .getOrDefault(family.defaultBlockMode),
+                                    pacingDelayMs = o.optLong("pacingDelayMs", 4L).coerceIn(0L, 30L),
+                                    tearFeedUnits = o.optInt("tearFeedUnits", 3).coerceIn(0, 10),
+                                    cooldownEveryFeet = o.optInt("cooldownEveryFeet", 0).coerceIn(0, 10),
+                                    cooldownSeconds = o.optInt("cooldownSeconds", 5).coerceIn(2, 15),
+                                    fanFoldMediaType = runCatching { MediaType.valueOf(o.optString("fanFoldMediaType")) }
+                                        .getOrDefault(MediaType.BLACK_MARK),
+                                    labelMediaType = runCatching { MediaType.valueOf(o.optString("labelMediaType")) }
+                                        .getOrDefault(MediaType.GAP_LABEL),
+                                    labelAlignment = runCatching { LabelAlignment.valueOf(o.optString("labelAlignment")) }
+                                        .getOrDefault(LabelAlignment.NATIVE_AUTO),
+                                    labelHorizontalOffsetMm = o.optDouble("labelHorizontalOffsetMm", 0.0).toFloat().coerceIn(-15f, 15f),
+                                    fanFoldLengthTrimMm = o.optDouble("fanFoldLengthTrimMm", 0.0).toFloat().coerceIn(-10f, 10f),
+                                    labelPostFeedUnits = o.optInt("labelPostFeedUnits", 0).coerceIn(0, 6)
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }.getOrDefault(emptyList())

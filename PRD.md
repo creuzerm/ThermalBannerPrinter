@@ -84,7 +84,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | :--- | :--- | :--- |
 | **UX-1** | **Easy / Advanced Mode.** A persisted toggle, defaulting to Easy, that hides wire and transport settings. | **Shipped**. Four tabs in Easy Mode; Advanced adds **Driver**. Switch from the top-bar `?` menu. |
 | **UX-2** | **Guided setup.** A checklist for permissions (in plain language), enabling the print driver with a live on/off indicator, and adding a printer. | **Partial** (T-11). Permission prompt and a link to Android print settings exist; the checklist and live indicator do not. |
-| **UX-3** | **Add printers** by Bluetooth/BLE scan, USB, or vendor-neutral Quick-Add templates, with defaults applied from the detected protocol family. Only real printers are marked as likely printers. | **Partial** (T-32). Adding works, but the name match is loose: any Bluetooth name containing `CORE`, `CAT`, `STAR`, or `POS` counts, and so does any USB device using a common chip maker's ID. |
+| **UX-3** | **Add printers** by Bluetooth/BLE scan, USB, or vendor-neutral Quick-Add templates, with defaults applied from the detected protocol family. Only real printers are marked as likely printers. | **Partial** (T-32). Adding works. Bluetooth names now match only whole words or model codes, so "Soundcore" or "Starlink" no longer count. Any USB device using a common chip maker's ID still counts. |
 | **UX-4** | **Save several printers and switch** between them from the top bar on any tab. | **Shipped** |
 | **UX-5** | **Remove a printer** with a confirmation prompt, reassigning the active printer. | **Shipped** |
 | **UX-6** | **Test print:** 1.2" banner strip, label, and fan-fold calibration prints. | **Shipped** in the Printer tab; not yet offered during setup (T-11). |
@@ -260,8 +260,8 @@ The owner also reports that Android integration works well on their Android tabl
 | **NFR-7** | **Neutral branding:** no vendor names in templates, protocol labels, or help. | **Shipped**; enforced by tests |
 | **NFR-8** | **Updates:** releases share one signing key and upgrade in place, keeping saved printers. A release without signing secrets must fail. | **Shipped**. The release workflow fails if the signing secrets are missing. |
 | **NFR-9** | **Nothing lost when Android closes the app:** unfinished text, the chosen picture, and a waiting Android job survive the app being closed in the background. | **Planned** (T-37). All three are held only in memory. A running print is protected by ENG-4. |
-| **NFR-10** | **Saved data is resilient:** one unreadable entry never costs the user the rest. | **Partial** (T-33). Damaged settings fall back without crashing, but one bad saved printer or custom size empties that whole list. |
-| **NFR-11** | **Published releases never change:** the release workflow refuses a version that already exists. | **Planned** (T-38). Today a reused tag replaces that release's files, which happened once to v2.0.0. |
+| **NFR-10** | **Saved data is resilient:** one unreadable entry never costs the user the rest. | **Shipped**. A damaged saved printer or custom size is skipped and the rest load. |
+| **NFR-11** | **Published releases never change:** the release workflow refuses a version that already exists. | **Shipped**. `release.yml` stops when a release with that tag exists, unless the person running it ticks **Replace existing**. |
 
 ### Data Retention
 
@@ -341,7 +341,7 @@ Proposed order for everything not yet Shipped (D-9). **Must** means it can print
 | :--- | :--- | :--- |
 | **UX-1** | Fresh install shows no hex codes, UUIDs, byte timings, or bit order. Advanced shows them. The choice survives restart and never changes a saved printer. | `EasyModeUiTest`, `PrinterPrefsPersistenceTest` |
 | **UX-2** | Each step shows done or not done, updates on return from Android settings, can be skipped and reopened, and ends with a test print. | Not built |
-| **UX-3** | A scanned, plugged-in, or template printer is saved with matching defaults. Headphones and other devices are not marked as printers. | `MainViewModelTest`, `MultiPrinterDriverTest`, `ReviewFollowUpsTest`; false matches not tested |
+| **UX-3** | A scanned, plugged-in, or template printer is saved with matching defaults. Headphones and other devices are not marked as printers. | `MainViewModelTest`, `MultiPrinterDriverTest`, `ReviewFollowUpsTest`, `TodoCleanupTest` (Bluetooth false matches; USB not tested) |
 | **UX-4** | Switching from the top bar changes the printer used on every tab. | none |
 | **UX-5** | Cancel changes nothing. Confirm removes the printer here and from the Print dialog on next discovery, and picks another active printer. | `EasyModeUiTest`, `MainViewModelTest` |
 | **UX-6** | A test strip draws at every supported width. Label and fan-fold tests are offered in Advanced Mode. | `PictureAndIconOutputTest` |
@@ -407,5 +407,5 @@ Proposed order for everything not yet Shipped (D-9). **Must** means it can print
 | **NFR-7** | No brand names in templates, protocol labels, or help. | `TransportAndProfileTddTest`, `FeatureHelpCatalogTddTest` |
 | **NFR-8** | Updating in place keeps saved printers. Missing signing secrets fail the release. | `PrinterPrefsPersistenceTest`, release workflow |
 | **NFR-9** | Close the app from the background and reopen: text, picture, and waiting job are still there. | Not built |
-| **NFR-10** | One damaged entry is dropped and every other printer and size remains. | `PrinterPrefsPersistenceTest` (no crash only) |
-| **NFR-11** | Releasing an existing version fails and leaves its files alone. | Not built |
+| **NFR-10** | One damaged entry is dropped and every other printer and size remains. | `PrinterPrefsPersistenceTest`, `TodoCleanupTest` |
+| **NFR-11** | Releasing an existing version fails and leaves its files alone. | Workflow check; tried against the real releases, not in a release run |

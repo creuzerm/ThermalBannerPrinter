@@ -579,8 +579,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val family = DriverRegistry.detectProtocolForBluetoothName(device.name)
-            ?: if (device.vendorId in setOf(0x0483, 0x0493)) ProtocolFamily.PHOMEMO_M832 else ProtocolFamily.ESC_POS_RASTER
+        val family = DriverRegistry.detectProtocolForUsb(device.name, device.vendorId)
         val created = SavedPrinterProfile(
             name = device.name,
             protocolFamily = family,
