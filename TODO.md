@@ -38,7 +38,6 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | **T-14** | Raise text Mega-Banners from `3×` to `4×`. | BAN-4 | — |
 | **T-15** | Cut-mark toggle for text, image, and PDF Mega-Banners. | BAN-5 | — |
 | **T-16** | Check printer status before printing and report mid-job faults. | ENG-8 | — |
-| **T-18** | Add a one-tap way to turn Bluetooth on from the "Bluetooth is off" message (missing permission and missing printer already have buttons). | 6.1 | — |
 
 ## Check & fix
 
@@ -67,6 +66,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 - 2026-12-24 (`claude`): Added `.github/dependabot.yml`: one grouped pull request a month for GitHub Actions, and up to two for Gradle (build tools, libraries). The Gradle ones started with the build tools update.
 - 2026-12-24 (`claude`): Finished T-8, T-17, T-26 and T-30. Unsaved USB printers get the same default protocol in the app and in Android Print (`DriverRegistry.detectProtocolForUsb`); the print service used to assume the M832-style protocol for any unnamed USB printer, so an unnamed one from another vendor now gets ESC/POS there too. The help says cooldown pauses apply to banners only. A failed icon import now shows a plain message on the status bar. Files copied in from Share or Open with stop at 256 MB and stay at their original link instead. Not tried on a real device or printer; verified by CI only.
 
+- 2026-12-24 (`claude`): The "Bluetooth is off" message has a **Turn on** button, and the Printer tab a **Turn on Bluetooth** button (was T-18). Both show Android's own question; without the Bluetooth permission the app asks for that first. Saying no leaves the button up with a plain message. Turning it on never starts a print by itself. Checked with simulated answers from Android, **not on a real device**.
 - 2026-12-23 (`claude`): The manual release form no longer starts with `v2.0.0` in its tag box. A release started with that value by accident replaced the app file on the old v2.0.0 release. The box is now empty and has to be filled in. Typing an old tag still replaces that release's files.
 - 2026-12-23 (`claude`): Code and security review. Files from other apps are now opened only as `content://` links served by another app (`IncomingUriPolicy`), so another app cannot hand over a `file://` link into this app's private storage. The USB permission request wraps an explicit `Intent`; on Android 14 the old implicit mutable `PendingIntent` is refused by the system. Release workflow fails without signing secrets, runs lint, validates the tag, keeps passwords to the build step and attests build provenance (was T-6); both workflows use read-only tokens by default. Not tried on a real device or printer; verified by CI only.
 

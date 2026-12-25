@@ -175,6 +175,54 @@ class MainViewModelTest {
     }
 
     @Test
+    fun turningBluetoothOn_saysSoAndDoesNotPrintByItself() {
+        grantBluetooth()
+        setBluetoothOn(false)
+        vm.addOrSelectBluetoothDevice(device)
+        vm.printTextBanner()
+        setBluetoothOn(true)
+        vm.onTurnOnBluetoothAnswered()
+        assertTrue(vm.uiState.value.isBluetoothEnabled)
+        assertFalse(vm.uiState.value.printStatus.isPrinting)
+        assertTrue(EasyLabels.idleMessage(vm.uiState.value.printStatus.message)!!.contains("You can print now"))
+    }
+
+    @Test
+    fun sayingNoToBluetooth_keepsTheButtonAndExplains() {
+        grantBluetooth()
+        setBluetoothOn(false)
+        vm.onTurnOnBluetoothAnswered()
+        val message = vm.uiState.value.printStatus.message
+        assertTrue(MainViewModel.isBluetoothOffMessage(message))
+        assertTrue(EasyLabels.idleMessage(message)!!.contains("still off"))
+        vm.reportBluetoothPermissionRefused()
+        assertTrue(EasyLabels.idleMessage(vm.uiState.value.printStatus.message)!!.contains("Allow"))
+    }
+
+    @Test
+    fun bluetoothOffMessage_goesAwayOnceBluetoothIsOn() {
+        grantBluetooth()
+        setBluetoothOn(false)
+        vm.addOrSelectBluetoothDevice(device)
+        vm.printTextBanner()
+        vm.refreshPermissionsAndDevices()
+        assertEquals("Bluetooth is off", vm.uiState.value.printStatus.message)
+        setBluetoothOn(true) // from Android's quick settings, for example
+        vm.refreshPermissionsAndDevices()
+        assertEquals("Ready", vm.uiState.value.printStatus.message)
+    }
+
+    @Test
+    fun bluetoothOffButton_isOfferedOnlyWhenItWouldHelp() {
+        for (message in listOf("Bluetooth is off", "Bluetooth is still off", "Failed: Bluetooth is turned off")) {
+            assertTrue(message, MainViewModel.isBluetoothOffMessage(message))
+        }
+        for (message in listOf("Ready", "Bluetooth is on", "Bluetooth permission needed", "No printer linked", "Cancelled")) {
+            assertFalse(message, MainViewModel.isBluetoothOffMessage(message))
+        }
+    }
+
+    @Test
     fun dismissStatusMessage_resetsIdleMessageToReady() {
         vm.addOrSelectBluetoothDevice(device)
         vm.printTextBanner()

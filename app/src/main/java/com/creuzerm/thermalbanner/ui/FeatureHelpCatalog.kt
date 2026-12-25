@@ -592,7 +592,7 @@ object FeatureHelpCatalog {
             id = HelpTopicId.PRINTER_DISCOVERY,
             title = "Bluetooth & USB-C OTG Discovery",
             summary = "Lists connected USB OTG printers, paired Bluetooth devices, and scanned BLE/SPP printers to link or add.",
-            whenToUse = "Tap Scan Bluetooth for un-paired BLE printers, Refresh after plugging in USB-C OTG, or tap any device to link.",
+            whenToUse = "Tap Turn on Bluetooth if it is off, Scan Bluetooth for un-paired BLE printers, Refresh after plugging in USB-C OTG, or tap any device to link.",
             example = "Plug in a USB-C OTG cable, tap Refresh, and tap the detected USB printer card to grant USB access."
         ),
         FeatureHelpEntry(

@@ -1,6 +1,8 @@
 package com.creuzerm.thermalbanner
 
+import android.Manifest
 import android.app.Application
+import android.bluetooth.BluetoothManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -38,6 +40,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
@@ -53,6 +56,7 @@ class EasyModeUiTest {
 
     private lateinit var vm: MainViewModel
     private var btPermissionRequests = 0
+    private var btTurnOnRequests = 0
 
     /** Wording nobody should meet without asking for Advanced Mode. */
     private val technical = Regex(
@@ -64,10 +68,12 @@ class EasyModeUiTest {
     @Before
     fun setUp() {
         btPermissionRequests = 0
+        btTurnOnRequests = 0
         vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>())
         compose.setContent {
             ThermalBannerApp(
-                viewModel = vm, onRequestBtPermissions = { btPermissionRequests++ }, onPickImage = {}, onPickPdf = {},
+                viewModel = vm, onRequestBtPermissions = { btPermissionRequests++ },
+                onTurnOnBluetooth = { btTurnOnRequests++ }, onPickImage = {}, onPickPdf = {},
                 onPickLocalIcon = {}, onPickPluginIcon = { _, _ -> }
             )
         }
@@ -263,6 +269,33 @@ class EasyModeUiTest {
         openTab("Printer")
         compose.onNodeWithText("Look for printers").performScrollTo().performClick()
         assertEquals(1, btPermissionRequests)
+    }
+
+    @Test
+    fun bluetoothOff_offersOneTurnOnButton_inBothModes() {
+        // TODO T-18: the message used to send people to Android's settings on their own.
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setEnabled(false)
+        addPrinter()
+        openTab("Banner")
+        compose.onNodeWithText("Print banner", substring = true).performClick()
+        compose.onNodeWithText("Bluetooth is off", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Turn on").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, btTurnOnRequests) }
+        screenshot("phone-bluetooth-off")
+
+        // The Printer tab has its own button, but never two on one screen.
+        openTab("Printer")
+        compose.onAllNodesWithText("Turn on Bluetooth").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Hide this message").performClick()
+        compose.onNodeWithText("Turn on Bluetooth").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(2, btTurnOnRequests)
+            vm.setAdvancedMode(true)
+        }
+        compose.onNodeWithText("Turn on Bluetooth").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(3, btTurnOnRequests) }
     }
 
     @Test
