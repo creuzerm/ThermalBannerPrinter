@@ -233,6 +233,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val usbTransport get() = printHost.usbTransport
 
     private val initialSettings = prefs.load()
+    /**
+     * Printers the user answered "Not now" for, so the same one isn't offered again while the app is open. Declared
+     * before `init`, which already calls [refreshPermissionsAndDevices].
+     */
+    private val dismissedFirstPrinterKeys = mutableSetOf<String>()
+
     private val _uiState = MutableStateFlow(
         MainUiState(
             settings = initialSettings,
@@ -280,9 +286,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         printHost.onScreenClosed()
         super.onCleared()
     }
-
-    /** Printers the user answered "Not now" for, so the same one isn't offered again while the app is open. */
-    private val dismissedFirstPrinterKeys = mutableSetOf<String>()
 
     /** The user chose to use the printer that was found; it is saved the same way as tapping it in the list. */
     fun acceptFirstPrinterSuggestion() {
