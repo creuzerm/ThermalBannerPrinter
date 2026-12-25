@@ -138,7 +138,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. A picked banner length keeps the page's proportions by default and says so; a setting or one tap uses the exact length instead (one-page jobs). | **Shipped** |
 | **PRINT-3** | Stage the PDF safely, then open the app, with a tap-to-open notification when Android blocks the launch. | **Shipped** |
 | **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the Pictures tab with the job loaded. |
-| **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3, T-31). See 6.2. |
+| **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3). See 6.2. |
 | **PRINT-6** | Accept `image/*`, `application/pdf`, and `text/plain` from the Share sheet uncropped, plus PDFs via **Open with**. Only `content://` links served by other apps are opened. Shared text opens in the remembered Banner or Note / Scroll mode. | **Shipped** |
 | **PRINT-7** | Keep staged and shared files in the bounded `PrintMediaCache` (12 files / 64 MB) for repeat prints and tweaks. | **Shipped** |
 | **PRINT-8** | **Waiting-job card.** A job from Android's Print dialog shows its name, printer, and copies on the Pictures tab, and can be refused there, which also ends it in Android. | **Shipped** |
@@ -226,9 +226,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 1. A second system print job cancels the first job's Android record, and then receives the first job's progress updates.
 2. Cancelling from Android's print queue clears the staged job but does not stop a print already streaming.
 
-3. With a system job waiting, printing a *different* picture or PDF marks the waiting job as printed, because the print is linked to whatever job is waiting and not to the file being printed.
-
-The first two are tracked in T-3, the third in T-31.
+Both are tracked in T-3. A third defect, where printing a *different* picture or PDF marked a waiting job as printed, was fixed on 2026-12-25 (T-31): a print is linked to a waiting job only when it prints that job's own file.
 
 ---
 
@@ -358,7 +356,7 @@ Proposed order for everything not yet Shipped (D-9). **Must** means it can print
 | **PRINT-2** | Letter is the only default size, and a Google Photos picture arrives whole. | `CiReliabilityAndPrintServiceTddTest` |
 | **PRINT-3** | The job opens in the app, or can be reached from the notification if Android blocks the launch. | none |
 | **PRINT-4** | Only the listed controls show for a job from another app. | Not built |
-| **PRINT-5** | With A printing and B queued: A's progress never shows on B, B does not cancel A, cancelling either stops only that one, and printing another file never completes a waiting job. | none |
+| **PRINT-5** | With A printing and B queued: A's progress never shows on B, B does not cancel A, cancelling either stops only that one, and printing another file never completes a waiting job. | `TodoCleanupTest` (printing another file) |
 | **PRINT-6** | Shared text, pictures, and PDFs open on the right tab. `file://` links and links to this app's own storage are refused with a message. | `ShareIntoAppTest`, `IncomingUriPolicyTest`, `MainViewModelTest` |
 | **PRINT-7** | A second print of a staged file works. Old files are removed at the limits, never the one in use. | `CiReliabilityAndPrintServiceTddTest` |
 | **PRINT-8** | Refusing a waiting job removes the card and ends the job in Android. | none |

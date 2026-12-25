@@ -32,6 +32,7 @@ import com.creuzerm.thermalbanner.icons.IconThermalStyle
 import com.creuzerm.thermalbanner.icons.LabelIconSlot
 import com.creuzerm.thermalbanner.printservice.StagedPrintJob
 import com.creuzerm.thermalbanner.printservice.ThermalPrintJobBridge
+import com.creuzerm.thermalbanner.printservice.stagedJobIdForPrint
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.M832Protocol
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
@@ -1737,7 +1738,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     put("copies", copies)
                 }.toString()
             )
-            val linkedJobId = state.stagedPrintJob?.jobId
+            val linkedJobId = stagedJobIdForPrint(state.stagedPrintJob, media.uri.takeIf { it.scheme == "file" }?.path)
             val tileIndices = computeTileIndices(
                 verticalTiles = media.verticalTiles,
                 printAllTiles = media.printAllTiles,
@@ -1758,7 +1759,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 openBannerMediaSource(media, widthDots, tile, dpi)
             }
         } else {
-            val linkedJobId = state.stagedPrintJob?.jobId
+            val linkedJobId = stagedJobIdForPrint(state.stagedPrintJob, media.uri.takeIf { it.scheme == "file" }?.path)
             val geom = resolveMediaGeometry(media, settings)
             val isLabel = geom.category == M832Protocol.MediaCategory.LABEL
             val customPreset = media.selectedCustomPresetId?.let { id ->

@@ -23,7 +23,6 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | :--- | :--- | :--- | :--- |
 | **T-3** | Key `ThermalPrintJobBridge` by job ID so a second job cannot cancel or receive progress from the first; make cancelling from Android stop the active print; add a visible queue. | PRINT-5, ENG-6 | — |
 | **T-4** | Save full settings (crop, tiles, tone, length, icons, custom size) in history so reprints match; handle missing source files. Until then `reprintHistoryEntry` keeps the crop, tiles, tone, and `selectedCustomPresetId` that are on screen, so a reprint can use the wrong label size. | HIST-2, HIST-3 | — |
-| **T-31** | Printing a different picture or PDF while an Android job waits marks the waiting job as printed. Link the print to the job only when it prints that job's file. Start: `linkedJobId` in `MainViewModel.printMediaBanner`; `setMediaUri` keeps the staged job. | PRINT-5 | — |
 | **T-32** | Stop treating other USB devices as printers: `ThermalUsbTransport.KNOWN_VIDS` accepts any device with those vendor IDs, including common chip makers' IDs. (The Bluetooth name match was tightened on 2026-12-25.) The first match is saved by itself; see D-10. | UX-3, UX-8 | — |
 | **T-34** | Banner and note text goes to icon plugins unfiltered. Ask first, send less, or change the promise. Start: `IconPluginContract.extractBannerContextText`. | ICON-2 | — |
 
@@ -54,6 +53,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | **T-23** | Split `ThermalBannerApp.kt` (3,100+ lines) by tab and `MainViewModel.kt` (2,300+) by responsibility. Claim this alone: it conflicts with most other work. | — | — |
 
 ## Done
+- 2026-12-25 (`claude`): Printing a different picture or PDF while an Android job waits no longer marks that job as printed; only a print of the job's own file is linked to it (T-31, `stagedJobIdForPrint`, covered by `TodoCleanupTest`). Not tried on a phone or printer.
 - 2026-12-25 (`claude`): Bluetooth names match printers only by whole word or model code, so "Soundcore", "Catalina" and "Starlink" no longer count (Bluetooth half of T-32). One damaged saved printer or custom size is skipped instead of emptying the list (T-33). The app's USB setup uses `DriverRegistry.detectProtocolForUsb` (T-36). `release.yml` refuses a tag that already has a release unless **Replace existing** is ticked (T-38). `TodoCleanupTest` covers the first three. GitHub Actions are pinned to full commit SHAs with the version in a comment, which Dependabot keeps current (T-28). Not tried on a phone or printer.
 
 - 2026-12-24 (`claude`): Brought the PRD in line with the code on `main` after v2.6.2. Added 19 requirements for features and gaps it did not cover, corrected statuses that claimed too much (UX-3, ICON-2, HIST-1), and added success measures, journeys, priorities, risks, and an acceptance and evidence table for every requirement. Found by reading the code, not by running it: T-31 to T-39.

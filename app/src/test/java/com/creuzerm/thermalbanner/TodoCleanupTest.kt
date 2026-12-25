@@ -2,6 +2,8 @@ package com.creuzerm.thermalbanner
 
 import com.creuzerm.thermalbanner.data.CustomMediaPreset
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
+import com.creuzerm.thermalbanner.printservice.StagedPrintJob
+import com.creuzerm.thermalbanner.printservice.stagedJobIdForPrint
 import com.creuzerm.thermalbanner.protocol.DriverRegistry
 import com.creuzerm.thermalbanner.protocol.ProtocolFamily
 import org.junit.Assert.assertEquals
@@ -9,8 +11,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
-/** Checks for the TODO items finished on 2026-12-25 (T-32, T-33, T-36). */
+/** Checks for the TODO items finished on 2026-12-25 (T-31, T-32, T-33, T-36). */
 class TodoCleanupTest {
 
     @Test
@@ -83,5 +86,25 @@ class TodoCleanupTest {
         // T-36: the app's own USB setup now goes through detectProtocolForUsb, like the print service.
         assertEquals(ProtocolFamily.PHOMEMO_M832, DriverRegistry.detectProtocolForUsb(null, 0x0483))
         assertEquals(ProtocolFamily.ESC_POS_RASTER, DriverRegistry.detectProtocolForUsb("USB Printer", 0x1234))
+    }
+
+    @Test
+    fun printingAnotherFile_doesNotFinishTheWaitingJob() {
+        // T-31: only a print of the waiting job's own PDF is linked to it.
+        val staged = StagedPrintJob(
+            jobId = "job-7",
+            label = "Flyer",
+            pdfFile = File("/cache/staged_media/print_job_7.pdf"),
+            targetProfileId = null,
+            fallbackMac = null,
+            fallbackUsbDeviceId = null,
+            mediaSizeId = null,
+            copies = 1,
+            createdAtMs = 0L
+        )
+        assertEquals("job-7", stagedJobIdForPrint(staged, "/cache/staged_media/print_job_7.pdf"))
+        assertNull("another PDF", stagedJobIdForPrint(staged, "/cache/staged_media/other.pdf"))
+        assertNull("a picture from another app", stagedJobIdForPrint(staged, null))
+        assertNull("no waiting job", stagedJobIdForPrint(null, "/cache/staged_media/print_job_7.pdf"))
     }
 }
