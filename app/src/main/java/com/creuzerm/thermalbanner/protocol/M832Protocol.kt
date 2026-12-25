@@ -183,7 +183,7 @@ object M832Protocol {
             }
         }
         val list = selected.toList()
-        return if (reverseOrder) list.reversed() else list
+        return if (reverseOrder) list.asReversed() else list
     }
 
     fun buildHeader(darkness: Darkness, continuous: Boolean = true): ByteArray {

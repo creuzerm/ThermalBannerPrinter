@@ -254,7 +254,7 @@ The owner also reports that Android integration works well on their Android tabl
 | **NFR-1** | **Memory:** stream output in `256`-row bands, with peak band bitmaps under `4 MB` for a 32 ft wide banner. | **Shipped**; no automated memory test (T-22) |
 | **NFR-2** | **Offline:** no `INTERNET` permission. CI fails if it appears. | **Shipped** |
 | **NFR-3** | **Sensitive data:** Wi-Fi passwords are not written to history, and history is excluded from Android backup and device transfer. | **Shipped**. Passwords stored by v2.6.0 and earlier are erased when the app opens. Other history text, including addresses, stays unencrypted in app-private storage. |
-| **NFR-4** | **Android support:** `minSdk 26`, `targetSdk 34`, with Android 12+ Bluetooth and Android 13+ notification permissions. | **Shipped**; toolchain refresh planned (T-20) |
+| **NFR-4** | **Android support:** `minSdk 26`, `targetSdk 34`, with Android 12+ Bluetooth and Android 13+ notification permissions. | **Shipped**; raising `targetSdk` planned (T-20) |
 | **NFR-5** | **Accessibility:** every control has a TalkBack label, targets are at least 48 dp, and the UI works at 200% font size. | **Planned** (T-21); not audited |
 | **NFR-6** | **Language:** English only for now. UI strings are in code, not string resources. | **Shipped** |
 | **NFR-7** | **Neutral branding:** no vendor names in templates, protocol labels, or help. | **Shipped**; enforced by tests |
