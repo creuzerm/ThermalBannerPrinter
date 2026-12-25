@@ -23,9 +23,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | :--- | :--- | :--- | :--- |
 | **T-3** | Key `ThermalPrintJobBridge` by job ID so a second job cannot cancel or receive progress from the first; make cancelling from Android stop the active print; add a visible queue. | PRINT-5, ENG-6 | — |
 | **T-4** | Save full settings (crop, tiles, tone, length, icons, custom size) in history so reprints match; handle missing source files. Until then `reprintHistoryEntry` keeps the crop, tiles, tone, and `selectedCustomPresetId` that are on screen, so a reprint can use the wrong label size. | HIST-2, HIST-3 | — |
-| **T-31** | Printing a different picture or PDF while an Android job waits marks the waiting job as printed. Link the print to the job only when it prints that job's file. Start: `linkedJobId` in `MainViewModel.printMediaBanner`; `setMediaUri` keeps the staged job. | PRINT-5 | — |
-| **T-32** | Stop treating other devices as printers. `DriverRegistry.detectProtocolForBluetoothName` matches `CORE`, `CAT`, `STAR`, `POS` anywhere in a name (so "Soundcore" matches), and `ThermalUsbTransport.KNOWN_VIDS` accepts any device with those vendor IDs. The first match is saved by itself; see D-10. | UX-3, UX-8 | — |
-| **T-33** | Read saved printers and custom sizes one entry at a time, so one damaged entry does not empty the list. Start: `listFromJson` in `PrinterPrefs.kt`. | NFR-10 | — |
+| **T-32** | Stop treating other USB devices as printers: `ThermalUsbTransport.KNOWN_VIDS` accepts any device with those vendor IDs, including common chip makers' IDs. (The Bluetooth name match was tightened on 2026-12-25.) The first match is saved by itself; see D-10. | UX-3, UX-8 | — |
 | **T-34** | Banner and note text goes to icon plugins unfiltered. Ask first, send less, or change the promise. Start: `IconPluginContract.extractBannerContextText`. | ICON-2 | — |
 
 ## Next: planned experience
@@ -44,20 +42,19 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 | :--- | :--- | :--- | :--- |
 | **T-19** | History records a job before checking that it can start, so prints that never ran are listed. Moving `recordHistory` after the checks is simple, but four existing tests rely on the old order with no printer linked; they need the fake printer socket from `PrintSurvivesClosingAppTest` first. | HIST-1 | — |
 | **T-35** | `bleCharUuidHint` is stored and used, but no screen sets it, although the PRD asks for help on it. Add the control to Advanced Mode or remove the setting. | ENG-1 | — |
-| **T-36** | `MainViewModel.bindUsbPrinter` still has its own copy of the USB protocol rule; use `DriverRegistry.detectProtocolForUsb` (left over from T-8). | ENG-2 | — |
 
 ## Maintenance
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
 | **T-20** | Raise `targetSdk` above 34. `targetSdk` stays at 34, which sideloading allows, because raising it changes behaviour. 35 makes every screen draw edge to edge; 36 turns on predictive back and ignores fixed orientation and size limits on large screens. Android 17 (37) needs its own read of the behaviour changes. Robolectric pictures also need `sdk=` raised, which needs JDK 21 for 36 and up. Try printing, sharing and rotation on a phone. | NFR-4 | — |
-| **T-28** | Pin GitHub Actions to full commit SHAs (with the version in a comment). `.github/dependabot.yml` is in place and will keep the pins current. Needs network access to look up the SHAs, which the cloud agent environment did not have on 2026-12-24. | — | — |
-| **T-38** | Make `release.yml` refuse a version that already has a release, unless a separate confirmation is ticked. | NFR-11 | — |
 | **T-21** | Accessibility pass: TalkBack, touch targets, large fonts. | NFR-5 | — |
 | **T-22** | Test what is still uncovered: fake Bluetooth/USB transports, `ThermalPrintService` and its bridge, PDF rendering, icon import, memory, and emulator tests for setup and Share. Line coverage is about 62%; `ThermalBluetoothTransport` is about 5%. | Section 9 | — |
 | **T-23** | Split `ThermalBannerApp.kt` (3,100+ lines) by tab and `MainViewModel.kt` (2,300+) by responsibility. Claim this alone: it conflicts with most other work. | — | — |
 
 ## Done
+- 2026-12-25 (`claude`): Printing a different picture or PDF while an Android job waits no longer marks that job as printed; only a print of the job's own file is linked to it (T-31, `stagedJobIdForPrint`, covered by `TodoCleanupTest`). Not tried on a phone or printer.
+- 2026-12-25 (`claude`): Bluetooth names match printers only by whole word or model code, so "Soundcore", "Catalina" and "Starlink" no longer count (Bluetooth half of T-32). One damaged saved printer or custom size is skipped instead of emptying the list (T-33). The app's USB setup uses `DriverRegistry.detectProtocolForUsb` (T-36). `release.yml` refuses a tag that already has a release unless **Replace existing** is ticked (T-38). `TodoCleanupTest` covers the first three. GitHub Actions are pinned to full commit SHAs with the version in a comment, which Dependabot keeps current (T-28). Not tried on a phone or printer.
 
 - 2026-12-24 (`claude`): Brought the PRD in line with the code on `main` after v2.6.2. Added 19 requirements for features and gaps it did not cover, corrected statuses that claimed too much (UX-3, ICON-2, HIST-1), and added success measures, journeys, priorities, risks, and an acceptance and evidence table for every requirement. Found by reading the code, not by running it: T-31 to T-39.
 - 2026-12-24 (`claude`): Build tools and libraries updated (first part of T-20) and Gradle download checksum added (T-29): AGP 9.4.1, Gradle 9.8.1 (with checksum), Kotlin 2.5.0, `compileSdk` 37.2, Compose BOM 2026.12.00 and current AndroidX libraries. Same versions as the other three Android repos. Not tried on a phone; verified by CI only.

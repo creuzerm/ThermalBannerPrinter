@@ -96,15 +96,35 @@ object DriverRegistry {
         if (name.isNullOrBlank()) return null
         val upper = name.uppercase()
         return when {
-            listOf("M832", "M83", "PHOMEMO", "PR20", "MR.IN", "M08", "M02", "M110", "M220").any { upper.contains(it) } ->
+            listOf("PHOMEMO", "MR.IN").any { upper.contains(it) } ||
+                listOf("M832", "M83", "PR20", "M08", "M02", "M110", "M220").any { startsWord(upper, it) } ->
                 ProtocolFamily.PHOMEMO_M832
-            listOf("MX0", "MX1", "GB0", "GT0", "YT0", "WALKPRINT", "FUNPRINT", "CAT").any { upper.contains(it) } ->
+            listOf("WALKPRINT", "FUNPRINT").any { upper.contains(it) } ||
+                listOf("MX0", "MX1", "GB0", "GT0", "YT0").any { startsWord(upper, it) } ||
+                isWord(upper, "CAT") ->
                 ProtocolFamily.CAT_BLE_5178
-            listOf("CTP500", "CTP-500", "CORE", "POS", "MPT", "RPP", "MTP", "THERMAL", "EPSON", "STAR", "RONGTA", "MUNBYN", "ZJ-", "PT-").any { upper.contains(it) } ->
+            listOf("EPSON", "RONGTA", "MUNBYN").any { upper.contains(it) } ||
+                listOf("CTP500", "CTP-500", "MPT", "RPP", "MTP", "THERMAL", "ZJ-", "PT-").any { startsWord(upper, it) } ||
+                listOf("CORE", "POS", "STAR").any { isWord(upper, it) } ->
                 ProtocolFamily.ESC_POS_RASTER
             else -> null
         }
     }
+
+    /**
+     * [code] starts a word of [upper] ("RPP02N", "MX06-9911"), so a model code hidden inside another
+     * word does not count.
+     */
+    private fun startsWord(upper: String, code: String): Boolean =
+        Regex("(?<![A-Z0-9])" + Regex.escape(code)).containsMatchIn(upper)
+
+    /**
+     * A short everyday [word] ("CORE", "CAT", "POS", "STAR") counts only as a word of its own, or before
+     * digits or "PRINT" ("POS-58", "POS58", "CorePrint"), so "Soundcore", "Catalina" and "Starlink" are
+     * not taken for printers.
+     */
+    private fun isWord(upper: String, word: String): Boolean =
+        Regex("(?<![A-Z0-9])" + Regex.escape(word) + "(?=$|[^A-Z]|PRINT)").containsMatchIn(upper)
 
     /** USB vendor IDs whose unnamed printers speak the M832-style protocol. */
     private val M832_USB_VENDOR_IDS = setOf(0x0483, 0x0493)

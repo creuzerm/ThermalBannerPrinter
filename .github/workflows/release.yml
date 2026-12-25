@@ -8,8 +8,12 @@ on:
     inputs:
       tag:
         # No default on purpose: a pre-filled tag once republished an old release by accident.
-        description: "New release tag, like v2.7.1. Reusing an old tag replaces the files on that release."
+        description: "New release tag, like v2.7.1."
         required: true
+      replace_existing:
+        description: "Replace the files of a release that already exists with this tag. Leave unticked for a new release."
+        type: boolean
+        default: false
 
 # Least privilege by default; the release job below asks only for what it needs.
 permissions:
@@ -32,18 +36,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           # Open source caching only; the default 'enhanced' provider comes under Gradle's Terms of Use.
           cache-provider: basic
@@ -82,6 +86,27 @@ jobs:
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
           echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
           echo "Resolved ${TAG} -> versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}"
+
+      - name: Refuse to overwrite an existing release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPLACE_EXISTING: ${{ github.event.inputs.replace_existing }}
+        run: |
+          # A release that already exists keeps its files unless the person running this
+          # ticked the replace box. Any lookup error other than "not found" stops the run.
+          STATUS=$(gh api "repos/$REPO/releases/tags/$RELEASE_TAG" --silent 2>&1 && echo found || true)
+          if [ "$STATUS" = "found" ]; then
+            if [ "$REPLACE_EXISTING" != "true" ]; then
+              echo "::error::A release named $RELEASE_TAG already exists. Use a new tag, or run this again with the replace box ticked."
+              exit 1
+            fi
+            echo "Replacing the files of the existing release $RELEASE_TAG, as asked."
+          elif ! echo "$STATUS" | grep -q "HTTP 404"; then
+            echo "::error::Could not check whether $RELEASE_TAG already has a release: $STATUS"
+            exit 1
+          fi
 
       - name: Configure release signing keystore
         shell: bash
@@ -137,12 +162,12 @@ jobs:
           ls -lh dist/
 
       - name: Attest APK build provenance
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/ThermalBannerPrinter-v${{ env.VERSION_NAME }}.apk
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Thermal Banner Printer ${{ env.RELEASE_TAG }}

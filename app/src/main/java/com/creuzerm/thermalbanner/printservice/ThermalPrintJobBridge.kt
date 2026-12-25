@@ -10,6 +10,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
+/**
+ * The waiting Android job a print belongs to, or null. Only a print of that job's own file is linked, so printing
+ * another picture or PDF while a job waits never marks the waiting job as printed (T-31).
+ */
+fun stagedJobIdForPrint(staged: StagedPrintJob?, printedFilePath: String?): String? =
+    staged?.takeIf { printedFilePath != null && File(printedFilePath).absolutePath == it.pdfFile.absolutePath }?.jobId
+
 data class StagedPrintJob(
     val jobId: String,
     val label: String,
