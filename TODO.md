@@ -5,7 +5,7 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 **Using this file**
 - To claim an item, set **Owner** to `claude`, `antigravity`, or a person, add the branch, and push that change before starting.
 - When done, delete the row, add a line under **Done**, and update the matching PRD status in the same change.
-- New items take the next unused number. Never reuse one. **Next ID: T-40**
+- New items take the next unused number. Never reuse one. **Next ID: T-42**
 - This repository is public: no passwords, MAC addresses, or personal details here.
 
 ## Needs the owner
@@ -39,6 +39,8 @@ The one work list for this repository, shared by the owner, Claude, and Antigrav
 
 | ID | Item | PRD | Owner / branch |
 | :--- | :--- | :--- | :--- |
+| **T-40** | Auto trim leaves a wide white margin on banners, and one-page Android Print jobs start untrimmed. Trim right up to the ink. | PRINT-2 | claude / `claude/banner-autofit-print-finish` |
+| **T-41** | Long Bluetooth banners end before the printer has finished: the wait relies on a guessed print speed. Measure the real speed from the printer's own pauses. | ENG-3 | claude / `claude/banner-autofit-print-finish` |
 | **T-19** | History records a job before checking that it can start, so prints that never ran are listed. Moving `recordHistory` after the checks is simple, but four existing tests rely on the old order with no printer linked; they need the fake printer socket from `PrintSurvivesClosingAppTest` first. | HIST-1 | — |
 
 ## Maintenance
