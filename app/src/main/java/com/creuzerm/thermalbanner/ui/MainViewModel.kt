@@ -75,6 +75,7 @@ import com.creuzerm.thermalbanner.render.pickedBannerLengthFeet
 import com.creuzerm.thermalbanner.render.renderAdjustedTonePreviewBitmap
 import com.creuzerm.thermalbanner.render.renderThermalPreviewBitmap
 import com.creuzerm.thermalbanner.render.startsAtPickedLength
+import com.creuzerm.thermalbanner.render.systemPrintBannerCrop
 import com.creuzerm.thermalbanner.render.streamToRaster
 import com.creuzerm.thermalbanner.service.PrintExecutionHost
 import com.creuzerm.thermalbanner.usb.UsbPrinterDevice
@@ -992,7 +993,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         cur.copy(
                             printMode = M832Protocol.MediaCategory.BANNER,
                             autoLength = true,
-                            cropPreset = CropPreset.FULL_PAGE,
+                            cropPreset = systemPrintBannerCrop(staged.pageCount, exactLength = false),
                             manualCrop = ManualCropRect(),
                             verticalTiles = 1,
                             printAllTiles = true,
@@ -1020,7 +1021,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         cur.copy(
                             printMode = M832Protocol.MediaCategory.BANNER,
                             autoLength = true,
-                            cropPreset = CropPreset.FULL_PAGE,
+                            cropPreset = systemPrintBannerCrop(staged.pageCount, exactLength = false),
                             manualCrop = ManualCropRect(),
                             verticalTiles = 1,
                             printAllTiles = true,
@@ -1035,7 +1036,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         printMode = M832Protocol.MediaCategory.BANNER,
                         autoLength = true,
                         fixedLengthFeet = clampBannerLengthFeet(parsedSize.feet),
-                        cropPreset = CropPreset.FULL_PAGE,
+                        cropPreset = systemPrintBannerCrop(staged.pageCount, exactLength = false),
                         manualCrop = ManualCropRect(),
                         verticalTiles = 1,
                         printAllTiles = true,
@@ -1050,7 +1051,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     cur.copy(
                         printMode = M832Protocol.MediaCategory.BANNER,
                         autoLength = true,
-                        cropPreset = CropPreset.FULL_PAGE,
+                        cropPreset = systemPrintBannerCrop(staged.pageCount, exactLength = false),
                         manualCrop = ManualCropRect(),
                         verticalTiles = 1,
                         printAllTiles = true,
@@ -1061,13 +1062,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             val pickedFeet = pickedBannerLengthFeet(parsedSize)
+            val exactLength = startsAtPickedLength(settings.systemPrintLengthMode, pickedFeet, staged.pageCount)
             state.copy(
                 mediaState = sizedMedia.copy(
-                    autoLength = if (pickedFeet == null) {
-                        sizedMedia.autoLength
-                    } else {
-                        !startsAtPickedLength(settings.systemPrintLengthMode, pickedFeet, staged.pageCount)
-                    },
+                    autoLength = !exactLength && sizedMedia.autoLength,
+                    cropPreset = if (exactLength) CropPreset.FULL_PAGE else sizedMedia.cropPreset,
                     fixedLengthFeet = pickedFeet ?: sizedMedia.fixedLengthFeet,
                     uri = Uri.fromFile(staged.pdfFile),
                     isPdf = true,
@@ -1095,8 +1094,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** For the waiting job only: exactly the length picked in Android's Print dialog, or the page's own shape. */
     fun setStagedJobToPickedLength(usePickedLength: Boolean) {
-        val picked = pickedBannerLengthFeet(parseSystemMediaSizeId(_uiState.value.stagedPrintJob?.mediaSizeId)) ?: return
-        updateMediaOptions { it.copy(autoLength = !usePickedLength, fixedLengthFeet = picked) }
+        val staged = _uiState.value.stagedPrintJob ?: return
+        val picked = pickedBannerLengthFeet(parseSystemMediaSizeId(staged.mediaSizeId)) ?: return
+        updateMediaOptions {
+            // Swap only the crop the app chose itself, not a half or box the user picked.
+            val before = systemPrintBannerCrop(staged.pageCount, exactLength = !it.autoLength)
+            val crop = if (it.cropPreset == before) systemPrintBannerCrop(staged.pageCount, usePickedLength) else it.cropPreset
+            it.copy(autoLength = !usePickedLength, fixedLengthFeet = picked, cropPreset = crop)
+        }
     }
 
     fun setMediaUri(uri: Uri, mimeType: String?, displayName: String, cacheLocally: Boolean = false) {

@@ -134,7 +134,7 @@ Actual sizes and sensors depend on each printer's reported capabilities.
 | ID | Requirement | Status |
 | :--- | :--- | :--- |
 | **PRINT-1** | Publish all saved and detected Bluetooth/USB printers to Android's Print dialog, each with its own DPI and paper sizes. | **Shipped** |
-| **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. A picked banner length keeps the page's proportions by default and says so; a setting or one tap uses the exact length instead (one-page jobs). | **Shipped** |
+| **PRINT-2** | Default to `STD_LETTER` (`8.5" × 11"`), alongside `STD_PHOTO_4X6`, `STD_SQUARE`, banner, roll, fan-fold, label, and custom sizes, so Google Photos does not pre-slice images. A picked banner length keeps the page's proportions by default and says so; a setting or one tap uses the exact length instead (one-page jobs). A one-page banner starts trimmed to its ink so it fills the roll; **All of it** prints the whole page. | **Shipped** |
 | **PRINT-3** | Stage the PDF safely, then open the app, with a tap-to-open notification when Android blocks the launch. | **Shipped** |
 | **PRINT-4** | Show a **focused preview sheet** with only preview, paper, crop, scale, length, darkness, and **Print**. | **Partial** (T-13). Opens the Pictures tab with the job loaded. |
 | **PRINT-5** | **Job isolation.** Each Android print job keeps its own progress, completion, and cancellation. | **Partial** (T-3). See 6.2. |
@@ -194,7 +194,7 @@ Details belong in the specs: [protocols](docs/README.md#protocol-specs), [transp
 | :--- | :--- | :--- |
 | **ENG-1** | Three protocol families behind `ThermalProtocolDriver`: `1F 11 + GS v 0`, ESC/POS raster, and BLE `51 78`, with per-printer overrides. | **Shipped** |
 | **ENG-2** | Bluetooth Classic SPP, BLE GATT, and USB-C OTG. | **Shipped** (USB not hardware-verified; see section 7) |
-| **ENG-3** | Bluetooth flow control, completion probes, length-scaled drain with **Finish Now**, and optional persistent sessions. | **Shipped** |
+| **ENG-3** | Bluetooth flow control, completion probes, length-scaled drain that allows for the printer's measured speed, with **Finish Now**, and optional persistent sessions. | **Shipped** |
 | **ENG-4** | **Survive leaving the app.** Printing continues with the screen off, after switching apps, and after closing the app's screen, for the full job. | **Shipped**. Checked with a simulated Bluetooth printer; not yet confirmed on real hardware. Force-stopping the app still ends the print. |
 | **ENG-5** | Live progress notification with **Cancel**. | **Shipped** |
 | **ENG-6** | **Job queue.** One job prints at a time; later jobs wait visibly instead of being ignored. | **Planned** (T-3). One job runs at a time today and an extra in-app print request is ignored. |
@@ -352,7 +352,7 @@ Proposed order for everything not yet Shipped (D-9). **Must** means it can print
 | **HELP-3** | Turning tips off hides them and survives restart. | `PrinterPrefsPersistenceTest` |
 | **HELP-4** | Every listed word is taught beside a control. Copy stays near an 8th-grade level. | `EasyModeAndPlainHelpTddTest`, `EasyModeUiTest` |
 | **PRINT-1** | Every saved printer is listed in Chrome, Gmail, and Google Photos with its own sizes. | `CiReliabilityAndPrintServiceTddTest` (sizes and IDs only) |
-| **PRINT-2** | Letter is the only default size, and a Google Photos picture arrives whole. | `CiReliabilityAndPrintServiceTddTest` |
+| **PRINT-2** | Letter is the only default size, and a Google Photos picture arrives whole. A one-page banner prints with no white margin around it. | `CiReliabilityAndPrintServiceTddTest`, `BannerAutoTrimTest` |
 | **PRINT-3** | The job opens in the app, or can be reached from the notification if Android blocks the launch. | none |
 | **PRINT-4** | Only the listed controls show for a job from another app. | Not built |
 | **PRINT-5** | With A printing and B queued: A's progress never shows on B, B does not cancel A, cancelling either stops only that one, and printing another file never completes a waiting job. | `TodoCleanupTest` (printing another file) |
@@ -384,7 +384,7 @@ Proposed order for everything not yet Shipped (D-9). **Must** means it can print
 | **HIST-3** | A missing file is explained, with a button to choose it again; no paper is fed. | Not built |
 | **ENG-1** | Each family sends exact, documented bytes and the size it estimated. | `M832ProtocolTest`, `MultiPrinterDriverTest`, `TransportAndProfileTddTest` |
 | **ENG-2** | The same job prints over each link the printer supports. `Auto` falls back from Classic to BLE. | `PrintSurvivesClosingAppTest` (Classic only) |
-| **ENG-3** | Printing pauses and resumes when asked, never waits more than 15 s for a resume, and ends early when the printer confirms. | `BluetoothDrainAndFlowControlTddTest` |
+| **ENG-3** | Printing pauses and resumes when asked, never waits more than 15 s for a resume, and ends early when the printer confirms. It does not hang up early on a printer slower than its speed setting, or on one that confirms while the paper is still moving. | `BluetoothDrainAndFlowControlTddTest` |
 | **ENG-4** | A print finishes after the app is closed, and reopening shows it. | `PrintSurvivesClosingAppTest`, `PrintForegroundServiceTest` |
 | **ENG-5** | The notification updates, **Cancel** stops the print, and it always goes away at the end. | `PrintForegroundServiceTest`, `PrintSurvivesClosingAppTest` |
 | **ENG-6** | A second job is listed as waiting and starts by itself. | Not built |

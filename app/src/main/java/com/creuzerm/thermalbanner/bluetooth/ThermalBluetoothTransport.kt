@@ -48,6 +48,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -725,6 +726,7 @@ class ThermalBluetoothTransport(private val context: Context) {
     ) {
         val coord = StreamRxCoordinator(driver, onFlowPauseChanged, onLog)
         val startMs = System.currentTimeMillis()
+        val pace = PrintPaceMeter()
         try {
             when (session) {
                 is HeldSession.Spp -> {
@@ -737,9 +739,11 @@ class ThermalBluetoothTransport(private val context: Context) {
                         var offset = 0
                         while (offset < block.size) {
                             currentCoroutineContext().ensureActive()
+                            val writeStartMs = elapsedMs()
                             coord.awaitIfPaused()
                             val len = min(safeChunk, block.size - offset)
                             out.write(block, offset, len)
+                            pace.onWrite(bytesSentRef.get(), writeStartMs, elapsedMs())
                             val sent = bytesSentRef.addAndGet(len.toLong())
                             offset += len
 
@@ -770,13 +774,18 @@ class ThermalBluetoothTransport(private val context: Context) {
                     session.state.logHandler.set(onLog)
                     session.state.rxHandler.set { bytes -> coord.onRx(bytes) }
 
+                    var writeStartMs = 0L
                     produceStream { block ->
                         writeBleBytes(
                             session = session,
                             block = block,
                             pacingDelayMs = pacingDelayMs,
-                            beforePacket = { coord.awaitIfPaused() }
+                            beforePacket = {
+                                writeStartMs = elapsedMs()
+                                coord.awaitIfPaused()
+                            }
                         ) { len ->
+                            pace.onWrite(bytesSentRef.get(), writeStartMs, elapsedMs())
                             val sent = bytesSentRef.addAndGet(len.toLong())
                             val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
                             val kbPerSec = (sent / 1024f) / elapsedSec
@@ -798,16 +807,21 @@ class ThermalBluetoothTransport(private val context: Context) {
 
             val bytesSent = bytesSentRef.get()
             val elapsedStreamMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            val measuredSpeed = pace.measuredSpeedMmPerSec(bytesSent, paperLengthMm)
+            if (measuredSpeed != null) {
+                onLog("Measured print speed: ${"%.1f".format(Locale.US, measuredSpeed)} mm/s (setting: $estimatedSpeedMmPerSec mm/s).")
+            }
             val drainPlan = BluetoothDrainPolicy.computeDrainPlan(
                 baseDrainSeconds = drainSeconds,
                 autoDynamicDrain = autoDynamicDrain,
                 paperLengthMm = paperLengthMm,
                 estimatedSpeedMmPerSec = estimatedSpeedMmPerSec,
-                elapsedStreamMs = elapsedStreamMs
+                elapsedStreamMs = elapsedStreamMs,
+                measuredSpeedMmPerSec = measuredSpeed
             )
 
             if (keepConnected) {
-                val drainedAtNanos = System.nanoTime() + drainPlan.targetDrainSeconds * 1_000_000_000L
+                val drainStartNanos = System.nanoTime()
                 var confirmed = false
                 for (attempt in 0 until 8) {
                     currentCoroutineContext().ensureActive()
@@ -826,8 +840,11 @@ class ThermalBluetoothTransport(private val context: Context) {
                 coord.clearPauseIfNeeded()
                 detachHandlers(session)
                 if (session.alive.get()) {
-                    session.drainedAtNanos =
-                        if (confirmed || skipDrainSignal?.isCompleted == true) System.nanoTime() else drainedAtNanos
+                    session.drainedAtNanos = when {
+                        skipDrainSignal?.isCompleted == true -> System.nanoTime()
+                        confirmed -> drainStartNanos + (drainPlan.remainingPhysicalSeconds + BluetoothDrainPolicy.FENCE_TAIL_GRACE_SEC) * 1_000_000_000L
+                        else -> drainStartNanos + drainPlan.targetDrainSeconds * 1_000_000_000L
+                    }
                     val holdSec = BluetoothDrainPolicy.computePersistentIdleHoldSec(idleDisconnectMinutes, drainPlan)
                     scheduleIdleDisconnect(session, holdSec)
                     val note = if (confirmed) " (printer confirmed finish)" else ""
@@ -841,7 +858,7 @@ class ThermalBluetoothTransport(private val context: Context) {
                     onLog(
                         "Stream flushed ($bytesSent bytes). Auto-scaled drain: ${drainPlan.targetDrainSeconds}s " +
                             "(est. ${drainPlan.expectedPhysicalSeconds}s physical - ${drainPlan.elapsedStreamSeconds}s streamed + " +
-                            "${BluetoothDrainPolicy.SAFETY_MARGIN_SEC}s margin)..."
+                            "${drainPlan.marginSeconds}s margin)..."
                     )
                 } else {
                     onLog("Stream flushed ($bytesSent bytes). Holding connection ${drainPlan.targetDrainSeconds}s for printhead drain...")
@@ -851,6 +868,7 @@ class ThermalBluetoothTransport(private val context: Context) {
                     isFenceConfirmed = coord::isFenceConfirmed,
                     isFlowPaused = coord::isFlowPaused,
                     skipSignal = skipDrainSignal,
+                    minPhysicalSeconds = drainPlan.remainingPhysicalSeconds,
                     onTick = { update -> onDrainStatus?.invoke(update) },
                     onLog = onLog
                 )
@@ -864,6 +882,9 @@ class ThermalBluetoothTransport(private val context: Context) {
             throw t
         }
     }
+
+    /** A clock that never jumps, for timing writes. */
+    private fun elapsedMs(): Long = System.nanoTime() / 1_000_000L
 
     private fun detachHandlers(session: HeldSession) {
         when (session) {
