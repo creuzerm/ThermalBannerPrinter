@@ -37,8 +37,8 @@ During `onServicesDiscovered`:
 | **Write Acknowledgment** | `onCharacteristicWrite` (`5,000 ms` timeout) | Waits for `GATT_SUCCESS` after every `writeCharacteristic` call; throws `IOException` on non-zero status or timeout. |
 | **Pacing Delay** | `pacingDelayMs` (default `4 ms`) | Applied after each GATT write when `pacingDelayMs > 0`. |
 | **Flow Control (`0xAE`)** | `driver.parseFlowControlSignal(rxChunk)` | Listens to notify/indicate RX chunks; pauses packet streaming on `PAUSE` (`MAX_FLOW_PAUSE_MS = 15 s` safeguard) and resumes immediately on `RESUME`. |
-| **End-of-Job Completion Probe** | `driver.buildCompletionFenceSequence()` | Sent after the final raster block (e.g., `0xA3` on `CAT_BLE_5178`, `GS r 1` on ESC/POS, `1F 11 11` on `PHOMEMO_M832`); exits drain early (`2 s` tail grace) once confirmed. |
-| **End-of-Job Drain Hold** | `0–180 s` floor (auto-scaled up to `600 s`) | Runs `BluetoothDrainPolicy.awaitSmartDrain` with live countdown + **Finish Now**, or keeps the GATT link open under an idle auto-disconnect timer (`1–15 min`) when **Keep Bluetooth Connected** is enabled. |
+| **End-of-Job Completion Probe** | `driver.buildCompletionFenceSequence()` | Sent after the final raster block (e.g., `0xA3` on `CAT_BLE_5178`, `GS r 1` on ESC/POS, `1F 11 11` on `PHOMEMO_M832`); once confirmed, the wait drops to the estimated remaining print time plus a `2 s` tail grace. |
+| **End-of-Job Drain Hold** | `0–180 s` floor (auto-scaled up to `600 s`) | Runs `BluetoothDrainPolicy.awaitSmartDrain` (timed as for Classic Bluetooth, including the measured print speed) with live countdown + **Finish Now**, or keeps the GATT link open under an idle auto-disconnect timer (`1–15 min`) when **Keep Bluetooth Connected** is enabled. |
 | **Persistent Session Reuse** | `keepConnected` (`1–15 min` idle) | Retains `HeldSession.Ble` across jobs (evicting automatically on `STATE_DISCONNECTED` and auto-reconnecting transparently if a stale held link fails on the first write while `bytesSent == 0`). |
 
 ---

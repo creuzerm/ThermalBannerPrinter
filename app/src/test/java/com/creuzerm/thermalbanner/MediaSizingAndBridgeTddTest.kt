@@ -4,6 +4,8 @@ import android.graphics.Color
 import com.creuzerm.thermalbanner.data.CropPreset
 import com.creuzerm.thermalbanner.render.BannerTextStyle
 import com.creuzerm.thermalbanner.render.NormalizedCrop
+import com.creuzerm.thermalbanner.render.alignTrimmedPages
+import com.creuzerm.thermalbanner.render.findInkBounds
 import com.creuzerm.thermalbanner.render.ParsedSystemMediaSize
 import com.creuzerm.thermalbanner.render.PixelCropRect
 import com.creuzerm.thermalbanner.render.TextPassStyle
@@ -296,5 +298,31 @@ class MediaSizingAndBridgeTddTest {
         assertEquals(50, clampedHigh.size)
         assertEquals(49, clampedHigh.last().copyIndex)
         assertEquals(50, clampedHigh.last().totalCopies)
+    }
+
+    @Test
+    fun findInkBounds_isExactAndFindsNothingOnABlankPage() {
+        // One black dot column at x=40..42, rows 10..19, on a 100 x 50 page.
+        val bounds = findInkBounds(100, 50) { y, row ->
+            row.fill(-1)
+            if (y in 10..19) for (x in 40..42) row[x] = 0xFF000000.toInt()
+        }
+        assertEquals(NormalizedCrop(0.40f, 0.20f, 0.43f, 0.40f), bounds)
+        assertNull(findInkBounds(100, 50) { _, row -> row.fill(-1) })
+    }
+
+    @Test
+    fun alignTrimmedPages_enlargesEveryPageEqually() {
+        val pages = listOf(NormalizedCrop(0.2f, 0.1f, 0.7f, 0.9f), NormalizedCrop(0.4f, 0.1f, 0.8f, 0.2f))
+        assertEquals(
+            listOf(NormalizedCrop(0.2f, 0.1f, 0.8f, 0.9f), NormalizedCrop(0.2f, 0.1f, 0.8f, 0.2f)),
+            alignTrimmedPages(pages)
+        )
+        assertEquals(
+            "A blank page must not turn trimming off for the rest",
+            listOf(NormalizedCrop(0.2f, 0.1f, 0.7f, 0.9f), NormalizedCrop(0.2f, 0f, 0.7f, 1f)),
+            alignTrimmedPages(listOf(pages[0], null))
+        )
+        assertEquals(listOf(NormalizedCrop(0f, 0f, 1f, 1f)), alignTrimmedPages(listOf(null)))
     }
 }

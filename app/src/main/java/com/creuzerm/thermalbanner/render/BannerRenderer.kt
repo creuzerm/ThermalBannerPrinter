@@ -1079,9 +1079,9 @@ class ImageBannerSource(
                 manualTop = manualCrop.top,
                 manualRight = manualCrop.right,
                 manualBottom = manualCrop.bottom
-            ) ?: findBitmapContentBoundsNorm(oriented).let { r ->
-                NormalizedCrop(r.left, r.top, r.right, r.bottom)
-            }
+            ) ?: findInkBounds(oriented.width, oriented.height) { y, row ->
+                oriented.getPixels(row, 0, oriented.width, 0, y, oriented.width, 1)
+            } ?: NormalizedCrop(0f, 0f, 1f, 1f)
             val croppedBitmap = if (!crop.isFull) {
                 val rect = computeCroppedPixelRect(oriented.width, oriented.height, crop)
                 Bitmap.createBitmap(oriented, rect.x, rect.y, rect.width, rect.height).also {
@@ -1153,6 +1153,10 @@ internal fun clipPdfBannerRegion(
     RectF(cropLeftPx, cropTopPx, cropLeftPx + cropWidthPx, cropTopPx + cropHeightPx)
 )
 
+/** Size of the picture Auto trim looks at to find a PDF page's edges. */
+private const val INK_SCAN_LONG_EDGE_PX = 1600
+private const val INK_SCAN_MIN_EDGE_PX = 400
+
 /**
  * Streaming PDF renderer that prints multi-page PDFs across the continuous roll
  * or tiled edge-to-edge across [verticalTiles] poster strips (1..4), with optional cropping.
@@ -1208,12 +1212,23 @@ class PdfBannerSource(
             manualRight = manualCrop.right,
             manualBottom = manualCrop.bottom
         )
+        val trimmedCrops = if (staticCrop == null) {
+            alignTrimmedPages(
+                (0 until count).map { i ->
+                    renderer.openPage(i).use { page ->
+                        detectInkBounds(page, autoRotateLandscapePages && page.width > page.height)
+                    }
+                }
+            )
+        } else {
+            emptyList()
+        }
         for (i in 0 until count) {
             renderer.openPage(i).use { page ->
                 val rotate = autoRotateLandscapePages && page.width > page.height
                 val logicalW = if (rotate) page.height else page.width
                 val logicalH = if (rotate) page.width else page.height
-                val cropNorm = staticCrop ?: detectContentBounds2D(page, rotate)
+                val cropNorm = staticCrop ?: trimmedCrops[i]
 
                 val cropLeftPx = cropNorm.left * logicalW
                 val cropTopPx = cropNorm.top * logicalH
@@ -1431,6 +1446,30 @@ class PdfBannerSource(
             iconCache.close()
             runCatching { renderer.close() }
             runCatching { pfd.close() }
+        }
+    }
+
+    /** Exact ink edges for Auto trim. Uses a much sharper picture of the page than [detectContentBounds2D]. */
+    private fun detectInkBounds(page: PdfRenderer.Page, rotate90: Boolean): NormalizedCrop? {
+        val logicalW = if (rotate90) page.height else page.width
+        val logicalH = if (rotate90) page.width else page.height
+        val scale = INK_SCAN_LONG_EDGE_PX.toFloat() / max(logicalW, logicalH).coerceAtLeast(1)
+        // A very long, narrow page still needs enough pixels across to place its side edges.
+        val scanW = (logicalW * scale).roundToInt().coerceAtLeast(INK_SCAN_MIN_EDGE_PX)
+        val scanH = (logicalH * scale).roundToInt().coerceAtLeast(INK_SCAN_MIN_EDGE_PX)
+        val scan = Bitmap.createBitmap(scanW, scanH, Bitmap.Config.ARGB_8888)
+        return try {
+            scan.eraseColor(Color.WHITE)
+            val matrix = Matrix()
+            if (rotate90) {
+                matrix.postRotate(90f)
+                matrix.postTranslate(page.height.toFloat(), 0f)
+            }
+            matrix.postScale(scanW.toFloat() / logicalW, scanH.toFloat() / logicalH)
+            page.render(scan, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            findInkBounds(scanW, scanH) { y, row -> scan.getPixels(row, 0, scanW, 0, y, scanW, 1) }
+        } finally {
+            scan.recycle()
         }
     }
 

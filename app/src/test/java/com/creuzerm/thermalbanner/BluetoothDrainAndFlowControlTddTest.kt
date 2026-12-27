@@ -2,6 +2,7 @@ package com.creuzerm.thermalbanner
 
 import com.creuzerm.thermalbanner.bluetooth.BluetoothDrainPolicy
 import com.creuzerm.thermalbanner.bluetooth.DrainStatusUpdate
+import com.creuzerm.thermalbanner.bluetooth.PrintPaceMeter
 import com.creuzerm.thermalbanner.data.SavedPrinterProfile
 import com.creuzerm.thermalbanner.protocol.CatBleProtocolDriver
 import com.creuzerm.thermalbanner.protocol.EscPosRasterDriver
@@ -42,7 +43,7 @@ class BluetoothDrainAndFlowControlTddTest {
         assertEquals(30, shortPlan.targetDrainSeconds)
         assertFalse(shortPlan.usedDynamicEstimate)
 
-        // Long banner scales well past legacy 60s cap (1500mm / 15mm/s = 100s - 10s elapsed + 8s margin = 98s)
+        // Long banner scales well past legacy 60s cap (1500mm / 15mm/s = 100s - 10s elapsed + 20s margin = 110s)
         val longPlan = BluetoothDrainPolicy.computeDrainPlan(
             baseDrainSeconds = 30,
             autoDynamicDrain = true,
@@ -52,7 +53,7 @@ class BluetoothDrainAndFlowControlTddTest {
         )
         assertEquals(100, longPlan.expectedPhysicalSeconds)
         assertEquals(10, longPlan.elapsedStreamSeconds)
-        assertEquals(98, longPlan.targetDrainSeconds)
+        assertEquals(110, longPlan.targetDrainSeconds)
         assertTrue(longPlan.usedDynamicEstimate)
 
         // Huge banner caps at MAX_DYNAMIC_DRAIN_SEC (600s)
@@ -80,6 +81,82 @@ class BluetoothDrainAndFlowControlTddTest {
         // Persistent idle hold uses max of idle minutes and dynamic drain target
         assertEquals(180, BluetoothDrainPolicy.computePersistentIdleHoldSec(idleDisconnectMinutes = 3, drainPlan = longPlan))
         assertEquals(600, BluetoothDrainPolicy.computePersistentIdleHoldSec(idleDisconnectMinutes = 2, drainPlan = hugePlan))
+    }
+
+    /**
+     * Sends a print to a pretend printer that fills its buffer, then takes more only once it is nearly empty.
+     * Returns the plan, and how long the printer still needs when the last byte has been sent.
+     */
+    private fun planFor(realMmPerSec: Float, settingMmPerSec: Int, lengthMm: Float = 1000f): Pair<Int, Float> {
+        val totalBytes = 384_000L
+        val bytesPerMs = realMmPerSec / lengthMm * totalBytes / 1000f
+        val bufferBytes = 100_000L
+        val chunk = 512L
+        val meter = PrintPaceMeter()
+        var nowMs = 0L
+        var sent = 0L
+        fun waiting() = sent - nowMs * bytesPerMs
+        while (sent < totalBytes) {
+            val started = nowMs
+            if (waiting() + chunk > bufferBytes) while (waiting() > bufferBytes * 0.1f) nowMs += 50L
+            nowMs += 4L
+            meter.onWrite(sent, started, nowMs)
+            sent += chunk
+        }
+        val plan = BluetoothDrainPolicy.computeDrainPlan(
+            baseDrainSeconds = 8, autoDynamicDrain = true, paperLengthMm = lengthMm,
+            estimatedSpeedMmPerSec = settingMmPerSec, elapsedStreamMs = nowMs,
+            measuredSpeedMmPerSec = meter.measuredSpeedMmPerSec(sent, lengthMm)
+        )
+        return plan.targetDrainSeconds to waiting() / bytesPerMs / 1000f
+    }
+
+    @Test
+    fun drainPlan_waitsForAPrinterThatIsSlowerThanItsSetting() {
+        // T-41: the printer stalls for many seconds at a time, then still holds a full buffer when sending ends.
+        for (real in listOf(7f, 10f, 15f)) {
+            val (wait, needed) = planFor(realMmPerSec = real, settingMmPerSec = 15)
+            assertTrue("At $real mm/s: waits $wait s, printer needs $needed s", wait >= needed)
+            assertTrue("At $real mm/s: waits $wait s, far beyond the $needed s needed", wait <= needed + 40f)
+        }
+    }
+
+    @Test
+    fun awaitSmartDrain_earlyFenceReplyDoesNotCutOffAPrintStillRunning() = runBlocking {
+        // T-41: the printer says "done" when it has read the data, with 12 s of paper still to go.
+        val ticks = mutableListOf<DrainStatusUpdate>()
+        val confirmed = BluetoothDrainPolicy.awaitSmartDrain(
+            targetDrainSeconds = 30,
+            isFenceConfirmed = { ticks.size >= 3 },
+            isFlowPaused = { false },
+            tailGraceSeconds = 2,
+            minPhysicalSeconds = 12,
+            tickMs = 1L,
+            onTick = { ticks.add(it) }
+        )
+        assertTrue(confirmed)
+        assertEquals("12 s of printing plus 2 s grace, not 3 + 2", 14, ticks.size)
+
+        val plan = BluetoothDrainPolicy.computeDrainPlan(30, true, 1500f, 15, 40_000L)
+        assertEquals(60, plan.remainingPhysicalSeconds)
+        val byHand = BluetoothDrainPolicy.computeDrainPlan(30, false, 1500f, 15, 40_000L)
+        assertEquals(0, byHand.remainingPhysicalSeconds)
+    }
+
+    @Test
+    fun paceMeter_needsTwoRealStallsAndNeverShortensTheWait() {
+        val meter = PrintPaceMeter()
+        assertNull(meter.measuredSpeedMmPerSec(1000L, 100f))
+        meter.onWrite(100L, 0L, 1_000L) // too short to be a full buffer
+        meter.onWrite(200L, 2_000L, 12_000L)
+        assertNull("One stall gives no speed", meter.measuredSpeedMmPerSec(1000L, 100f))
+        meter.onWrite(700L, 12_000L, 22_000L)
+        // 500 of 1000 bytes = 50 mm in 10 s
+        assertEquals(5f, meter.measuredSpeedMmPerSec(1000L, 100f)!!, 0.01f)
+
+        fun wait(measured: Float?) = BluetoothDrainPolicy.computeDrainPlan(8, true, 1500f, 15, 0L, measured).targetDrainSeconds
+        assertEquals("A faster reading is ignored", wait(null), wait(60f))
+        assertTrue(wait(10f) > wait(null))
     }
 
     @Test

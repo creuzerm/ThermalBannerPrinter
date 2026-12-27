@@ -1,6 +1,7 @@
 package com.creuzerm.thermalbanner.render
 
 import com.creuzerm.thermalbanner.data.CropPreset
+import com.creuzerm.thermalbanner.protocol.M832Protocol
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -174,6 +175,60 @@ fun resolveStaticCrop(
             NormalizedCrop(l, t, r, b)
         }
     }
+}
+
+/**
+ * The crop a banner from Android's Print dialog starts with. One page is trimmed to its ink, because apps often send a
+ * roll-sized print in the middle of a mostly empty sheet. Several pages keep their layout, and an exact length is
+ * meant for the whole page.
+ */
+fun systemPrintBannerCrop(pageCount: Int, exactLength: Boolean): CropPreset =
+    if (pageCount == 1 && !exactLength) CropPreset.AUTO_SMART else CropPreset.FULL_PAGE
+
+/**
+ * Where the ink is, to the pixel and with no margin added, so a trimmed banner fills the roll. Looks at every pixel:
+ * on a roll-width strip in the middle of a big page, even a small error becomes a wide margin once it is scaled up.
+ * Null when there is no ink at all.
+ */
+fun findInkBounds(
+    width: Int,
+    height: Int,
+    lumaThreshold: Int = 245,
+    readRowArgb: (y: Int, row: IntArray) -> Unit
+): NormalizedCrop? {
+    var minX = width
+    var maxX = -1
+    var minY = -1
+    var maxY = -1
+    val row = IntArray(width.coerceAtLeast(0))
+    for (y in 0 until height) {
+        readRowArgb(y, row)
+        val first = row.indexOfFirst { M832Protocol.argbToLuma(it) < lumaThreshold }
+        if (first < 0) continue
+        val last = row.indexOfLast { M832Protocol.argbToLuma(it) < lumaThreshold }
+        minX = min(minX, first)
+        maxX = max(maxX, last)
+        if (minY < 0) minY = y
+        maxY = y
+    }
+    if (maxX < 0) return null
+    return NormalizedCrop(
+        left = minX.toFloat() / width,
+        top = minY.toFloat() / height,
+        right = (maxX + 1).toFloat() / width,
+        bottom = (maxY + 1).toFloat() / height
+    )
+}
+
+/**
+ * Gives trimmed pages the same left and right edges, so every page of a banner is enlarged equally and a page with
+ * little on it does not come out huge. A blank page (null) keeps its length and does not widen the others.
+ */
+fun alignTrimmedPages(crops: List<NormalizedCrop?>): List<NormalizedCrop> {
+    val inked = crops.filterNotNull()
+    val left = inked.minOfOrNull { it.left } ?: 0f
+    val right = inked.maxOfOrNull { it.right } ?: 1f
+    return crops.map { NormalizedCrop(left, it?.top ?: 0f, right, it?.bottom ?: 1f) }
 }
 
 /**

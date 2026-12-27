@@ -334,7 +334,7 @@ object FeatureHelpCatalog {
         FeatureHelpEntry(
             id = HelpTopicId.MEDIA_CROP_PRESET,
             title = "Crop / Print Area",
-            summary = "Crops whitespace automatically (Auto Smart), prints Full Page, selects halves, or sets a Manual Box.",
+            summary = "Crops whitespace right up to the ink (Auto Smart), prints Full Page, selects halves, or sets a Manual Box.",
             whenToUse = "Use Top 1/2 or Bottom 1/2 for carrier PDFs that pair a shipping label with a receipt on one page.",
             example = "Select Manual Box and adjust Left/Top/Right/Bottom sliders to isolate one receipt or diagram."
         ),
@@ -551,13 +551,13 @@ object FeatureHelpCatalog {
             id = HelpTopicId.PRINTER_AUTO_DRAIN,
             title = "Auto-Scale Drain by Print Length",
             summary = "Calculates Bluetooth wait time from physical print length so links never close before the last line prints.",
-            whenToUse = "Keep ON for reliable multi-foot banners; the app still closes early if the printer confirms completion.",
+            whenToUse = "Keep ON for reliable multi-foot banners; the app skips the spare time if the printer confirms completion.",
             example = "A 10 ft banner automatically scales its drain ceiling well past 8 seconds, while exiting early once finished."
         ),
         FeatureHelpEntry(
             id = HelpTopicId.PRINTER_ESTIMATED_SPEED,
             title = "Estimated Print Speed (5-150 mm/s)",
-            summary = "Tells Auto-Scale Drain how fast your printer physically feeds paper to estimate drain duration.",
+            summary = "Tells Auto-Scale Drain how fast your printer feeds paper. On long prints the app also measures the speed and waits longer if the printer is slower.",
             whenToUse = "Lower speed (8-12 mm/s) if a slow pocket printer cuts off near the bottom; raise (30-50 mm/s) on fast printers.",
             example = "Set 12 mm/s for compact 57 mm pocket printers and 18-30 mm/s for wide desktop units."
         ),
